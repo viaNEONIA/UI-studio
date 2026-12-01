@@ -917,14 +917,20 @@ function setupHTMLSlides(){
  $('exportHTMLSource').onclick=()=>action(async()=>{validateProject(project);const source=await window.MeetingTools.verifyHTMLSource(project.htmlSources[$('htmlSource').value]);download('会議ノート-元HTML.html',source.html,'text/html;charset=utf-8');tell('元HTMLを保存しました。AI指示JSONと合わせて使用してください')});
 }
 
+function rotationSelectionBounds(items){
+ const corners=items.flatMap(e=>{
+  const cx=e.x+e.w/2,cy=e.y+e.h/2,rad=(Number(e.rotation)||0)*Math.PI/180,c=Math.cos(rad),sn=Math.sin(rad);
+  return [[e.x,e.y],[e.x+e.w,e.y],[e.x+e.w,e.y+e.h],[e.x,e.y+e.h]].map(([x,y])=>({x:cx+(x-cx)*c-(y-cy)*sn,y:cy+(x-cx)*sn+(y-cy)*c}));
+ });
+ return {left:Math.min(...corners.map(p=>p.x)),top:Math.min(...corners.map(p=>p.y)),right:Math.max(...corners.map(p=>p.x)),bottom:Math.max(...corners.map(p=>p.y))};
+}
 function setupRotationHandle(){
  const eligible=()=>chosen().filter(e=>['box','triangle','circle'].includes(e.type));
  const renderHandle=()=>{
   $('device').querySelector('#groupRotationHandle')?.remove();
   const items=eligible();if(!items.length||viewOnly||drawing)return;
   const z=Number($('zoom').value)||1;
-  const left=Math.min(...items.map(e=>e.x)),top=Math.min(...items.map(e=>e.y));
-  const right=Math.max(...items.map(e=>e.x+e.w));
+  const {left,top,right}=rotationSelectionBounds(items);
   const handle=document.createElement('button');
   handle.id='groupRotationHandle';handle.type='button';handle.title='ドラッグして選択図形を回転';
   handle.setAttribute('aria-label','選択図形をドラッグで回転');
@@ -937,8 +943,7 @@ function setupRotationHandle(){
   if(ev.button!==0||viewOnly)return;ev.preventDefault();ev.stopPropagation();
   const items=eligible();if(!items.length)return;
   const original=items.map(e=>({id:e.id,x:e.x,y:e.y,w:e.w,h:e.h,rotation:Number(e.rotation)||0}));
-  const left=Math.min(...original.map(e=>e.x)),top=Math.min(...original.map(e=>e.y));
-  const right=Math.max(...original.map(e=>e.x+e.w)),bottom=Math.max(...original.map(e=>e.y+e.h));
+  const {left,top,right,bottom}=rotationSelectionBounds(original);
   const pivot={x:(left+right)/2,y:(top+bottom)/2};
   const point=event=>{const rect=$('device').getBoundingClientRect(),z=Number($('zoom').value)||1;return{x:(event.clientX-rect.left)/z,y:(event.clientY-rect.top)/z}};
   const angle=event=>{const p=point(event);return Math.atan2(p.y-pivot.y,p.x-pivot.x)*180/Math.PI};
@@ -964,7 +969,7 @@ function setupRotationControls(){
   const list=supported(),number=Number(raw);if(!list.length||!Number.isFinite(number)||viewOnly)return;
   const step=Number($('rotationStep').value),angle=$('rotationSnap').checked?Math.round(number/step)*step:number;
   if(!angle)return;
-  const left=Math.min(...list.map(e=>e.x)),top=Math.min(...list.map(e=>e.y)),right=Math.max(...list.map(e=>e.x+e.w)),bottom=Math.max(...list.map(e=>e.y+e.h));
+  const {left,top,right,bottom}=rotationSelectionBounds(list);
   const px=(left+right)/2,py=(top+bottom)/2,rad=angle*Math.PI/180,cos=Math.cos(rad),sin=Math.sin(rad);
   snapshot();
   for(const e of list){const cx=e.x+e.w/2-px,cy=e.y+e.h/2-py;e.x=px+cx*cos-cy*sin-e.w/2;e.y=py+cx*sin+cy*cos-e.h/2;e.rotation=((Number(e.rotation)||0)+angle)%360;}
