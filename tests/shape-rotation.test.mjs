@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {normalizeDegrees,snapDegrees,rotatePoint,rotateObjects} from '../src/shape-rotation.mjs';
+const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} !== ${b}`);
+test('normalizes negative and overflow angles',()=>{assert.equal(normalizeDegrees(-90),270);assert.equal(normalizeDegrees(450),90)});
+test('snaps angle only when enabled',()=>{assert.equal(snapDegrees(62),62);assert.equal(snapDegrees(62,{enabled:true,step:45}),45);assert.equal(snapDegrees(62,{enabled:true,step:15}),60)});
+test('rotates point around shared pivot',()=>{const p=rotatePoint({x:10,y:0},{x:0,y:0},90);near(p.x,0);near(p.y,10)});
+test('rotates one shape in place around its center',()=>{const [s]=rotateObjects([{id:'a',x:10,y:20,width:40,height:20}],90);near(s.x,10);near(s.y,20);assert.equal(s.rotation,90)});
+test('rotates multiple shapes together preserving distance',()=>{const result=rotateObjects([{id:'a',x:0,y:0,width:10,height:10},{id:'b',x:20,y:0,width:10,height:10}],90);near(result[0].x,10);near(result[0].y,-10);near(result[1].x,10);near(result[1].y,10);assert.equal(result[0].rotation,90);assert.equal(result[1].rotation,90)});
+test('does not mutate input objects',()=>{const original=[{id:'a',x:0,y:0,width:10,height:10}];rotateObjects(original,45);assert.equal(original[0].rotation,undefined)});
+test('rejects invalid steps and bounds',()=>{assert.throws(()=>snapDegrees(20,{enabled:true,step:0}));assert.throws(()=>rotateObjects([],45))});
