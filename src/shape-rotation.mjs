@@ -22,7 +22,9 @@ export function boundsOfObjects(objects) {
   const edges = objects.map(object => {
     const { x, y, width, height } = object;
     if (![x,y,width,height].every(Number.isFinite) || width < 0 || height < 0) throw new TypeError('Invalid object bounds');
-    return [x, y, x+width, y+height];
+    const center = {x:x+width/2,y:y+height/2};
+    const corners = [{x,y},{x:x+width,y},{x:x+width,y:y+height},{x,y:y+height}].map(p=>rotatePoint(p,center,object.rotation??0));
+    return [Math.min(...corners.map(p=>p.x)),Math.min(...corners.map(p=>p.y)),Math.max(...corners.map(p=>p.x)),Math.max(...corners.map(p=>p.y))];
   });
   const left = Math.min(...edges.map(e=>e[0])), top = Math.min(...edges.map(e=>e[1]));
   const right = Math.max(...edges.map(e=>e[2])), bottom = Math.max(...edges.map(e=>e[3]));
