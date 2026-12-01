@@ -16,7 +16,7 @@ export async function exportVectorPDF(project,{makeNode,raster,paperMM,onProgres
  const typography=getComputedStyle(document.querySelector('#device')||document.documentElement),host=document.createElement('div');host.style.cssText='position:fixed;left:0;top:0;z-index:-100;pointer-events:none;';for(const key of ['fontFamily','fontSize','fontWeight','fontStyle','lineHeight','letterSpacing','wordSpacing','fontKerning','fontVariantLigatures'])host.style[key]=typography[key];host.className='export-page';host.style.width=project.width+'px';host.style.height=project.height+'px';document.body.append(host);
  const prepared=[];
  try{
-  for(const sc of project.screens){const elements=[];for(const e of sc.elements){const node=makeNode(e);host.append(node);const out={x:e.x,y:e.y,w:e.w,h:e.h};try{
+  for(const sc of project.screens){const elements=[];for(const e of sc.elements){const node=makeNode(e);host.append(node);const out={x:e.x,y:e.y,w:e.w,h:e.h,rotation:Number(e.rotation)||0};try{
    if(['text','box','circle','triangle','line','arrow','polyline','curve'].includes(e.type)){
     out.paths=[...node.querySelectorAll('svg path')].map(path=>{const g=path.closest('g');return {d:path.getAttribute('d'),fill:rgba(g?.getAttribute('fill')),stroke:rgba(g?.getAttribute('stroke')),width:Number(g?.getAttribute('stroke-width')??0),strokeOpacity:Number(g?.getAttribute('stroke-opacity')??1)}});
     if(e.type==='text'&&!e.callout){const fill=rgba(getComputedStyle(node).backgroundColor),r=Math.max(0,Math.min(e.radius,e.w/2,e.h/2));if(fill[3])out.paths.unshift({d:`M ${r} 0 H ${e.w-r} Q ${e.w} 0 ${e.w} ${r} V ${e.h-r} Q ${e.w} ${e.h} ${e.w-r} ${e.h} H ${r} Q 0 ${e.h} 0 ${e.h-r} V ${r} Q 0 0 ${r} 0 Z`,fill,stroke:[0,0,0,0],width:0,strokeOpacity:1})}
