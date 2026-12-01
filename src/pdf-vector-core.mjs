@@ -42,7 +42,7 @@ export async function composeVectorPDF(project,prepared,{fontBytes,paperMM,onPro
   onProgress?.(i+1,prepared.length);const sc=project.screens[i],box=pageBox(project,sc),[pageW,pageH]=box.points||((sc.canvasWidth&&[sc.canvasWidth,sc.canvasHeight].some((v,j)=>v!==[project.width,project.height][j]))?[box.width*.75,box.height*.75]:[pw,ph]),sourceItem=sc.background?.visible&&sc.background.pdf?embedded.get(sc.background.pdf.sourceId+':'+sc.background.pdf.pageNumber):null,angle=sourceItem?((sourceItem.rotation%360)+360)%360:0,mediaW=angle%180?pageH:pageW,mediaH=angle%180?pageW:pageH,page=doc.addPage([mediaW,mediaH]);if(angle)page.setRotation(degrees(angle));if(sourceItem){const key=sourceItem.sourceId+':'+sourceItem.pageNumber;if(!targets.has(key))targets.set(key,{page,crop:sourceItem.crop});if(sourceItem.annotations.length)annotationJobs.push({...sourceItem,items:sourceItem.fallback?sourceItem.annotations.filter(a=>a.dict.get(PDFName.of('Subtype'))?.toString()==='/Link'):sourceItem.annotations,page})}page.drawRectangle({x:0,y:0,width:mediaW,height:mediaH,color:rgb(1,1,1)});page.pushOperators(pushGraphicsState(),concatTransformationMatrix(...inversePageRotation(angle,mediaW,mediaH)),concatTransformationMatrix(pageW/box.width,0,0,pageH/box.height,-box.x*pageW/box.width,box.y*pageH/box.height));clipBox(page,box.x,-box.y,box.width,box.height);
   const bg=sc.background;if(bg?.visible){if(bg.pdf){const item=embedded.get(bg.pdf.sourceId+':'+bg.pdf.pageNumber);if(item.fallback){if(!renderBackground)throw Error('フォームの表示固定処理を使用できません');const image=await imageFor(await renderBackground(project.pdfSources[bg.pdf.sourceId],bg.pdf.pageNumber,bg.pdf));const fit=Math.min(bg.w/bg.pdf.pageWidth,bg.h/bg.pdf.pageHeight),w=bg.pdf.pageWidth*fit,h=bg.pdf.pageHeight*fit;page.drawImage(image,{x:bg.x+(bg.w-w)/2,y:box.height-bg.y-(bg.h-h)/2-h,width:w,height:h,opacity:bg.opacity});backgroundFallbacks++}else page.drawPage(item.form,backgroundPlacement(bg,bg.pdf,item.crop,item.rotation,box.height))}else{const image=await imageFor(bg.src);const fit=Math.min(bg.w/image.width,bg.h/image.height),w=image.width*fit,h=image.height*fit;page.drawImage(image,{x:bg.x+(bg.w-w)/2,y:box.height-bg.y-(bg.h-h)/2-h,width:w,height:h,opacity:bg.opacity})}}
   for(let j=0;j<prepared[i].elements.length;j++){
-   const e=prepared[i].elements[j],original=sc.elements[j],parts=mode==='editable'&&original?annotationParts(original,e):[];
+   const e=prepared[i].elements[j],original=sc.elements[j],parts=mode==='editable'&&original&&!e.rotation?annotationParts(original,e):[];
    if(!parts.length){await drawElement(page,e,box);if(mode==='editable')flattenedObjects++;continue}
    const transform=annotationTransform(box,pageW,pageH,angle);
    for(const part of parts){const rect=annotationBounds(part.original,transform,mediaW,mediaH);if(!rect)continue;
@@ -54,9 +54,16 @@ export async function composeVectorPDF(project,prepared,{fontBytes,paperMM,onPro
  }
  async function drawElement(page,e,box){
    const bottom=box.height-e.y-e.h;
+   const rotation=Number(e.rotation)||0;
+   if(rotation){
+    const theta=-rotation*Math.PI/180,c=Math.cos(theta),sn=Math.sin(theta);
+    const cx=e.x+e.w/2,cy=box.height-e.y-e.h/2;
+    page.pushOperators(pushGraphicsState(),concatTransformationMatrix(1,0,0,1,cx,cy),concatTransformationMatrix(c,sn,-sn,c,0,0),concatTransformationMatrix(1,0,0,1,-cx,-cy));
+   }
    if(e.paths){page.pushOperators(pushGraphicsState(),setLineJoin(LineJoinStyle.Round));for(const path of e.paths){const fill=path.fill?.[3]>0?color(path.fill):undefined,stroke=path.stroke?.[3]>0&&path.width>0?color(path.stroke):undefined;if(fill||stroke)page.drawSvgPath(path.d,{x:e.x,y:box.height-e.y,scale:1,color:fill,borderColor:stroke,borderWidth:stroke?path.width:0,opacity:path.fill?.[3]??1,borderOpacity:(path.stroke?.[3]??1)*path.strokeOpacity,borderLineCap:LineCapStyle.Round})}page.pushOperators(popGraphicsState())}
    if(e.image){clipBox(page,e.x,bottom,e.w,e.h);const image=await imageFor(e.image),fit=e.cover?Math.max(e.w/image.width,e.h/image.height):1,w=e.cover?image.width*fit:e.w,h=e.cover?image.height*fit:e.h;page.drawImage(image,{x:e.x+(e.w-w)/2,y:bottom+(e.h-h)/2,width:w,height:h,opacity:e.opacity??1});page.pushOperators(popGraphicsState());if(e.rasterized)rasterized++}
    if(e.textRuns?.length){clipBox(page,e.x,bottom,e.w,e.h);for(const run of e.textRuns){const p=textRunPlacement(run,font,metrics);page.pushOperators(pushGraphicsState(),concatTransformationMatrix(p.sx,0,0,p.sy,p.x,box.height+p.y));page.drawText(run.text,{x:0,y:0,font,size:run.size,color:color(run.color),opacity:run.color[3]});page.pushOperators(popGraphicsState())}page.pushOperators(popGraphicsState())}
+   if(rotation)page.pushOperators(popGraphicsState());
  }
  for(const job of annotationJobs){const result=preserveAnnotations(job,targets);preservedAnnotations+=result.count;omittedLinks+=result.omittedLinks}
  return {replacements,bytes:await doc.save({useObjectStreams:false}),rasterized,flattenedForms,backgroundFallbacks,preservedAnnotations,omittedLinks,editableAnnotations,flattenedObjects};
