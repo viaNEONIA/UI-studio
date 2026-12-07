@@ -45,7 +45,9 @@ test('auto detects different fixed slide dimensions and preserves old page sizes
  const html='<style>.slide{display:none}#wide{width:1920px;height:1080px}#tall{width:720px;height:1280px}</style><section class="slide" id="wide"><b>Wide</b></section><section class="slide" id="tall"><b>Tall</b></section>';
  await page.locator('#htmlFile').setInputFiles({name:'mixed.html',mimeType:'text/html',buffer:Buffer.from(html)});await page.locator('#htmlSizeMode').selectOption('auto');await page.locator('#htmlImportConfirm').click();await expect(page.locator('#htmlImportDialog')).toBeHidden();await expect(page.locator('body')).not.toHaveClass(/busy/);
  const note=await saved(page);expect(note.screens.map(s=>[s.canvasWidth,s.canvasHeight,s.background.html.width,s.background.html.height])).toEqual([[1920,1080,1920,1080],[720,1280,720,1280]]);
- const ai=JSON.parse(await downloaded(page,'#exportAI'));expect(ai.slides.map(s=>[s.width,s.height])).toEqual([[1920,1080],[720,1280]]);
+ // Export requires at least one real instruction, as in the editor workflow.
+ await page.locator('#addBox').click();await placePendingObject(page);await page.keyboard.press('Escape');await page.locator('#layers .layer:not(.background-layer-nav)').first().click();await page.locator('#pAIText').fill('配置を確認する');await page.locator('#pAIAction').selectOption('review');
+ const ai=JSON.parse(await downloaded(page,'#exportAI'));expect(ai.slides.map(s=>[s.width,s.height])).toEqual([[1920,1080],[720,1280]]);expect(ai.instructions).toHaveLength(1);expect(ai.instructions[0]).toMatchObject({slideId:note.screens[0].id,text:'配置を確認する',action:'review'});
  await page.locator('#htmlFile').setInputFiles({name:'small.html',mimeType:'text/html',buffer:Buffer.from('<style>body{width:800px;height:600px}</style><p>Third</p>')});await page.locator('#htmlImportConfirm').click();await expect(page.locator('#htmlImportDialog')).toBeHidden();await expect(page.locator('body')).not.toHaveClass(/busy/);
  expect((await saved(page)).screens.map(s=>[s.canvasWidth,s.canvasHeight])).toEqual([[1920,1080],[720,1280],[800,600]]);
 });
