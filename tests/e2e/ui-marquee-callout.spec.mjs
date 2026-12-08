@@ -119,3 +119,18 @@ test('Full HD: save and output menus open exclusively and settings closes the me
  await page.locator('#closeScreenSettings').click();
  await expect(page.locator('#screenSettingsDialog')).not.toBeVisible();
 });
+
+test('unbuilt local HTML loads extracted settings UI and author field',async({page})=>{
+ const {pathToFileURL}=await import('node:url');
+ await page.goto(pathToFileURL(process.cwd()+'/index.html').href);
+ await page.locator('#startupBegin').click();
+ await expect(page.locator('#startupDialog')).not.toBeVisible();
+ await page.locator('#quickSettingsPanel').click();
+ await expect(page.locator('#screenSettingsDialog')).toBeVisible();
+ await expect(page.locator('#pdfAuthor')).toBeVisible();
+ await page.locator('#pdfAuthor').fill('設備担当');
+ await page.keyboard.press('Escape');
+ await expect(page.locator('#screenSettingsDialog')).not.toBeVisible();
+ await page.locator('#quickSettingsPanel').click();
+ await expect(page.locator('#pdfAuthor')).toHaveValue('設備担当');
+});
