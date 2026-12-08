@@ -18,3 +18,14 @@ for(const mode of ['normal','editable'])test(mode+' substitutes before font embe
 });
 test('crop clamps to canvas, supports reverse drag, rejects empty and nonfinite regions',()=>{assert.deepEqual(captureBounds([120,140],[-20,10],100,100),{x:0,y:10,w:100,h:90});assert.throws(()=>captureBounds([1,1],[1,10],100,100));assert.throws(()=>captureBounds([NaN,1],[10,10],100,100))});
 test('font processing errors do not become replacement reports',()=>{assert.throws(()=>substituteText('😀',new Set([65])),/代替記号/)});
+
+const engineeringSymbols='←→↑↓↗↘↙↖↔φΦϕØ⌀ΩμΔ△±×÷°℃≒√㎡㎥㎜㎝㎟㎾□■○●◎◇◆☆★①②③ⅠⅡⅢ※≠≦≧';
+test('engineering symbols have real glyphs and require no replacement',()=>{
+ const font=kit.create(fontBytes);
+ for(const ch of engineeringSymbols){assert.ok(available.has(ch.codePointAt(0)),ch);const glyph=font.glyphForCodePoint(ch.codePointAt(0));assert.ok(glyph.id>0 && glyph.path.commands.length>0,ch)}
+ assert.equal(substituteText(engineeringSymbols,available),engineeringSymbols);
+});
+for(const mode of ['normal','editable'])test(mode+' PDF preserves engineering symbols without substitutions',async()=>{
+ const e={id:'a',type:'text',name:'設備注記',text:'配管φ50 → '+engineeringSymbols,x:10,y:10,w:900,h:100,font:18},project={width:1000,height:400,screens:[{name:'設備',elements:[e]}]},prepared=[{elements:[{...e,textRuns:[{text:e.text,x:10,baseline:40,size:18,color:[0,0,0,1]}]}]}];
+ const result=await composeVectorPDF(project,prepared,{fontBytes,mode});assert.equal(result.replacements.length,0);const doc=await PDFDocument.load(result.bytes);if(mode==='editable'){const annot=doc.context.lookup(doc.getPage(0).node.Annots().get(0),PDFDict);assert.equal(annot.lookup(PDFName.of('Contents')).decodeText(),e.text)}
+});
