@@ -923,7 +923,7 @@ function setupHTMLSlides(){
  const oldRender=renderMeeting;renderMeeting=function(){window.MeetingTools?.pruneHTMLSources(project);oldRender();const select=$('htmlSource'),current=screen().background?.html?.sourceId;const pick=current||lastSource;select.replaceChildren();for(const [id,s]of Object.entries(project.htmlSources||{}))select.add(new Option(s.name,id));select.value=pick;if(!select.value&&select.options.length)select.selectedIndex=0;lastSource=select.value;const disabled=!select.value||meetingBusy||!window.MeetingTools;$('exportAI').disabled=disabled;$('exportHTMLSource').disabled=disabled;$('importHTML').disabled=viewOnly||meetingBusy||!window.MeetingTools;select.disabled=meetingBusy||!select.options.length;$('htmlStatus').textContent=notice;refreshTarget()};
  $('htmlSource').onchange=()=>lastSource=$('htmlSource').value;
  $('exportAI').onclick=()=>action(async()=>{const id=$('htmlSource').value;validateProject(project);await window.MeetingTools.verifyHTMLSource(project.htmlSources[id]);const result=window.MeetingTools.buildAIInstructions(project,id);download('会議ノート-AI指示.json',JSON.stringify(result.data,null,2),'application/json');notice=result.data.instructions.length+'件を出力。要確認への変更 '+result.fallback+'件、指示文なしの除外 '+result.omitted+'件。';tell(notice)});
- $('exportHTMLSource').onclick=()=>action(async()=>{validateProject(project);const source=await window.MeetingTools.verifyHTMLSource(project.htmlSources[$('htmlSource').value]);download('会議ノート-元HTML.html',source.html,'text/html;charset=utf-8');tell('元HTMLを保存しました。AI指示JSONと合わせて使用してください')});
+ $('exportHTMLSource').onclick=async()=>{const result=await action(async()=>{validateProject(project);const source=await window.MeetingTools.verifyHTMLSource(project.htmlSources[$('htmlSource').value]);download('会議ノート-元HTML.html',source.html,'text/html;charset=utf-8');tell('元HTMLを保存しました。AI指示JSONと合わせて使用してください')});if(result===false){notice=meeting.textContent;$('htmlStatus').textContent=notice}};
 }
 
 function rotationSelectionBounds(items){
@@ -1011,6 +1011,8 @@ function setupMarqueeSelection(){
  device.addEventListener('pointerdown',ev=>{
   if(ev.button!==0||ev.isPrimary===false||viewOnly||meetingBusy||drawing||laserEnabled||middlePan||panning||$('workspace').classList.contains('hand-tool')||ev.target.closest('.element,.stamp-region'))return;
   if(ev.target!==device&&!ev.target.classList.contains('document-background'))return;
+  // Unlocked background images own their drag gesture; only empty canvas starts marquee.
+  if(ev.target.classList.contains('document-background')&&screen().background?.locked===false)return;
   ev.preventDefault();ev.stopImmediatePropagation();
   const box=document.createElement('div');box.className='marquee-selection';device.append(box);
   gesture={id:ev.pointerId,page:screenId,zoom:Number($('zoom').value),start:drawingPoint(ev),client:[ev.clientX,ev.clientY],extend:ev.ctrlKey||ev.metaKey||ev.shiftKey,box};device.setPointerCapture(ev.pointerId);
