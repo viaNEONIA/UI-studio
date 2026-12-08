@@ -31,11 +31,13 @@ test('core editor does not depend on build-time handler injection', () => {
 
 test('build restores both editor styles inline in their original order', async () => {
   const assembled=await inlineEditorStyles(html);
-  assert.doesNotMatch(assembled,/INLINE_CSS:/);
+  assert.doesNotMatch(assembled,/<link[^>]+href="src\/styles\//);
+  assert.ok(html.includes('<link rel="stylesheet" href="src/styles/editor-base.css">'));
+  assert.ok(html.includes('<link rel="stylesheet" id="revised-ui-css" href="src/styles/editor-revised.css">'));
   const base=readFileSync(new URL('../src/styles/editor-base.css',import.meta.url),'utf8');
   const revised=readFileSync(new URL('../src/styles/editor-revised.css',import.meta.url),'utf8');
   assert.ok(assembled.includes('<style>'+base+'</style>'));
   assert.ok(assembled.includes('<style id="revised-ui-css">'+revised+'</style>'));
   assert.ok(assembled.indexOf('<style>'+base)<assembled.indexOf('<style id="revised-ui-css">'));
-  await assert.rejects(inlineEditorStyles(html.replace('/* INLINE_CSS:editor-base */','')),/Expected one CSS placeholder/);
+  await assert.rejects(inlineEditorStyles(html.replace('<link rel="stylesheet" href="src/styles/editor-base.css">','')),/Expected one CSS link/);
 });
