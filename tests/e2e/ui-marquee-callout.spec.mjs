@@ -23,10 +23,26 @@ test('settings dialog and toolbar use existing controls',async({page})=>{
  await expect(page.locator('#primaryToolbar #modeLabel')).toBeVisible();
  await page.locator('#quickSettingsPanel').click();
  await expect(page.locator('#screenSettingsDialog')).toBeVisible();
- await expect(page.locator('#screenSettingsDialog #preset')).toBeAttached();
- await expect(page.locator('#screenSettingsDialog #pdfExportMode')).toBeAttached();
- await expect(page.locator('#screenSettingsDialog #replaceBackground')).toBeAttached();
+ for(const id of ['preset','canvasW','canvasH','applySize','fitZoom','importDocument','replaceBackground','bgVisible','bgLocked','bgOpacity','snapOn','crosshairCursor','gridOn','gridSize','zoom','autoLayoutOn','pdfExportMode','pdfAuthor','importHTML','htmlSource','exportAI','exportHTMLSource']){
+  await expect(page.locator('#screenSettingsDialog #'+id)).toBeVisible();
+ }
+ await expect(page.locator('#screenSettings > summary')).toBeHidden();
+ await expect(page.locator('#pdfExportOptions > summary')).toBeVisible();
+ await page.locator('#pdfAuthor').fill('試験作成者');
+ await page.locator('#pdfExportMode').selectOption('editable');
+ for(const [panel,controls] of [['objectDefaults',['defaultObjectType','saveObjectDefaults','resetObjectDefaults']],['circleCenterSettings',['circleCenterMode']]]){
+  await expect(page.locator('#'+panel+' > summary')).toBeVisible();
+  await page.locator('#'+panel+' > summary').click();
+  for(const id of controls)await expect(page.locator('#'+id)).toBeVisible();
+ }
+ await expect(page.locator('#quickSettingsPanel')).toHaveAttribute('aria-expanded','true');
  await page.keyboard.press('Escape');
+ await expect(page.locator('#screenSettingsDialog')).not.toBeVisible();
+ await expect(page.locator('#quickSettingsPanel')).toHaveAttribute('aria-expanded','false');
+ await page.locator('#quickSettingsPanel').click();
+ await expect(page.locator('#pdfAuthor')).toHaveValue('試験作成者');
+ await expect(page.locator('#pdfExportMode')).toHaveValue('editable');
+ await page.locator('#closeScreenSettings').click();
  await expect(page.locator('#screenSettingsDialog')).not.toBeVisible();
 });
 test('callout empty area passes through to lower object; text box remains selectable',async({page})=>{
