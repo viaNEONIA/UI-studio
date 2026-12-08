@@ -41,3 +41,12 @@ test('build restores both editor styles inline in their original order', async (
   assert.ok(assembled.indexOf('<style>'+base)<assembled.indexOf('<style id="revised-ui-css">'));
   await assert.rejects(inlineEditorStyles(html.replace('<link rel="stylesheet" href="src/styles/editor-base.css">','')),/Expected one CSS link/);
 });
+
+test('settings UI source is valid classic JavaScript and loaded before editor init',()=>{
+ const source=readFileSync(new URL('../src/editor/settings-ui.js',import.meta.url),'utf8');
+ const window={};new Script(source).runInNewContext({window});
+ assert.equal(typeof window.KaigiNoteEditorUI.setupRevisedUI,'function');
+ const link='<script src="src/editor/settings-ui.js"></script>';
+ assert.equal(html.split(link).length,2);
+ assert.ok(html.indexOf(link)<html.indexOf('window.KaigiNoteEditorUI.setupRevisedUI($,document)'));
+});
