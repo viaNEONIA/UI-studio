@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Script } from 'node:vm';
+import { inlineEditorStyles } from '../scripts/inline-editor-styles.mjs';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const baseline = readFileSync(new URL('../docs/v0.6.sha256', import.meta.url), 'utf8').trim();
@@ -26,4 +27,15 @@ test('v0.6 source matches archived baseline', () => {
 
 test('core editor does not depend on build-time handler injection', () => {
   assert.doesNotMatch(html, /\/\* MEETING_EDITOR \*\//);
+});
+
+test('build restores both editor styles inline in their original order', async () => {
+  const assembled=await inlineEditorStyles(html);
+  assert.doesNotMatch(assembled,/INLINE_CSS:/);
+  const base=readFileSync(new URL('../src/styles/editor-base.css',import.meta.url),'utf8');
+  const revised=readFileSync(new URL('../src/styles/editor-revised.css',import.meta.url),'utf8');
+  assert.ok(assembled.includes('<style>'+base+'</style>'));
+  assert.ok(assembled.includes('<style id="revised-ui-css">'+revised+'</style>'));
+  assert.ok(assembled.indexOf('<style>'+base)<assembled.indexOf('<style id="revised-ui-css">'));
+  await assert.rejects(inlineEditorStyles(html.replace('/* INLINE_CSS:editor-base */','')),/Expected one CSS placeholder/);
 });
