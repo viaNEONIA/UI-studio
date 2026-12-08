@@ -1,3 +1,4 @@
+import {settingsControl} from './editor-panels.mjs';
 import {clickToolbar,selectToolbar} from './editor-panels.mjs';
 import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
@@ -35,7 +36,7 @@ test('callout supports two-click placement, text editing, tip drag, resize and J
  const saved=await note(page);await load(page,saved);expect(await note(page)).toEqual(saved);await page.locator('#layers button.layer').first().click();await page.locator('#pW').fill(String(changed.w+40));await page.locator('#pW').blur();expect((await note(page)).screens[0].elements[0].w).toBeCloseTo(changed.w+40);await page.screenshot({path:info.outputPath('callout-text-and-handles.png')});
 });
 test('PDF options export author and modification dates for callout and comment in both modes',async({page},info)=>{
- await callout(page);await page.locator('#pPdfComment').fill('調整内容');await page.locator('#pdfExportOptions').evaluate(n=>n.open=true);await page.locator('#pdfAuthor').fill('設備担当 山田');const original=await note(page);
+ await callout(page);await page.locator('#pPdfComment').fill('調整内容');await page.locator('#pdfExportOptions').evaluate(n=>n.open=true);await settingsControl(page,'#pdfAuthor').fill('設備担当 山田');const original=await note(page);
  for(const mode of ['normal','editable']){await selectToolbar(page.locator('#pdfExportMode'),mode);const saved=await save(page,'exportPdf'),doc=await PDFDocument.load(saved.bytes,{updateMetadata:false});expect(doc.getAuthor()).toBe('設備担当 山田');const annotations=doc.getPage(0).node.Annots()?.asArray()||[];expect(annotations.length).toBe(mode==='editable'?2:0);for(const ref of annotations){const a=doc.context.lookup(ref,PDFDict);expect(a.lookup(N('T')).decodeText()).toBe('設備担当 山田');expect(a.lookup(N('M')).decodeText()).toMatch(/^D:\d{14}Z$/);expect(a.lookup(N('CreationDate')).decodeText()).toMatch(/^D:\d{14}Z$/)}if(mode==='editable'){const a=doc.context.lookup(annotations[0],PDFDict);expect(a.lookup(N('IT')).decodeText()).toBe('FreeTextCallout');expect(a.lookup(N('CL')).size()).toBe(6);expect(a.lookup(N('RD')).size()).toBe(4)}await info.attach('callout-'+mode+'.pdf',{body:saved.bytes,contentType:'application/pdf'})}
  expect(await note(page)).toEqual(original);await load(page,original);await expect(page.locator('#pdfAuthor')).toHaveValue('設備担当 山田');
 });

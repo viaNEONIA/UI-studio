@@ -1,3 +1,4 @@
+import {settingsControl} from './editor-panels.mjs';
 import {clickToolbar} from './editor-panels.mjs';
 import {confirmTwoPointDraft,freezePendingPlacement} from './editor-panels.mjs';
 import {test,expect} from '@playwright/test';
@@ -10,7 +11,7 @@ async function load(page,elements){await page.locator('#file').setInputFiles({na
 async function blur(page){await page.evaluate(()=>document.activeElement?.blur())}
 test.beforeEach(async({page})=>{await page.goto('/');await expandEditorPanels(page)});
 for(const source of ['#quickText','#addText','material'])test('text Enter placement from '+source+' previews, cancels, honors defaults and undoes',async({page})=>{
- await page.locator('#defaultObjectType').selectOption('text');await page.locator('#defaultObject_w').fill('140');await page.locator('#defaultObject_font').fill('24');await page.locator('#saveObjectDefaults').click();
+ await settingsControl(page,'#defaultObjectType').selectOption('text');await settingsControl(page,'#defaultObject_w').fill('140');await settingsControl(page,'#defaultObject_font').fill('24');await settingsControl(page,'#saveObjectDefaults').click();
  const invoke=()=>source==='material'?page.locator('#components button').getByText('テキスト',{exact:true}).click():page.locator(source).click();await invoke();await at(page,180,250,true);await expect(page.locator('.element')).toHaveCount(0);await expect(page.locator('.placement-preview')).toContainText('テキスト');await page.keyboard.press('Escape');await expect(page.locator('.placement-preview')).toHaveCount(0);await expect(page.locator('#undo')).toBeDisabled();await invoke();await at(page,220,320);await freezePendingPlacement(page);await page.keyboard.press('Enter');const e=(await saved(page)).screens[0].elements[0];expect([e.type,e.font,e.textFit]).toEqual(['text',24,true]);expect(e.w).toBeGreaterThan(90);expect(e.w).toBeLessThan(140);expect(e.x+e.w/2).toBeCloseTo(220,3);expect(e.y+e.h/2).toBeCloseTo(320,3);await page.locator('#undo').click();await expect(page.locator('.element')).toHaveCount(0);
 });
 test('two-point guide snaps to arbitrary line positions and rectangle edges with Ctrl',async({page})=>{

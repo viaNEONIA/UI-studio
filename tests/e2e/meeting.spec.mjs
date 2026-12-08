@@ -1,3 +1,4 @@
+import {settingsControl} from './editor-panels.mjs';
 import {clickToolbar} from './editor-panels.mjs';
 import {placeDefaultLine} from './editor-panels.mjs';
 import {placePendingObject} from './editor-panels.mjs';
@@ -12,18 +13,18 @@ async function saved(page){return JSON.parse((await download(page,'#saveJson')).
 async function importPDF(page){await page.locator('#documentFile').setInputFiles({name:'dummy.pdf',mimeType:'application/pdf',buffer:samplePDF()});await expect(page.locator('#meetingStatus')).toContainText('2ページを取り込みました',{timeout:60000})}
 test.beforeEach(async({page})=>{await page.goto('/');await expandEditorPanels(page)});
 test('PDF pages become locked bottom backgrounds; edits and full JSON/HTML round trip',async({page})=>{
- await page.locator('#preset').selectOption('794,1123');await importPDF(page);
+ await settingsControl(page,'#preset').selectOption('794,1123');await importPDF(page);
  const p=await saved(page);expect(p.screens).toHaveLength(2);expect(p.screens[0].background.locked).toBe(true);expect(p.screens[0].background.src).toMatch(/^data:image\/png;base64,/);
  await expect(page.locator('#device > img.document-background')).toHaveCount(1);await expect(page.locator('#layers .background-row')).toHaveCount(1);
  await page.locator('#components button').filter({hasText:'テキスト'}).first().click();await placePendingObject(page);await page.locator('#pText').fill('打合せの確認事項');
  const annotated=await saved(page);expect(annotated.screens[0].elements).toHaveLength(1);
- await page.locator('#bgLocked').uncheck();await page.locator('#bgOpacity').fill('60');await page.locator('#bgOpacity').dispatchEvent('change');await expect(page.locator('.document-background')).toHaveCSS('opacity','0.6');
- await page.locator('#bgVisible').uncheck();await expect(page.locator('#device .document-background')).toHaveCount(0);await page.locator('#bgVisible').check();
+ await settingsControl(page,'#bgLocked').uncheck();await settingsControl(page,'#bgOpacity').fill('60');await page.locator('#bgOpacity').dispatchEvent('change');await expect(page.locator('.document-background')).toHaveCSS('opacity','0.6');
+ await settingsControl(page,'#bgVisible').uncheck();await expect(page.locator('#device .document-background')).toHaveCount(0);await settingsControl(page,'#bgVisible').check();
  const final=await saved(page);await page.locator('#file').setInputFiles({name:'roundtrip.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(final))});expect(await saved(page)).toEqual(final);
  const html=(await download(page,'#exportHtml')).toString();await page.setContent(html);await expect(page.locator('.screen img.document-background')).toHaveCount(2);await expect(page.locator('.screen.visible')).toContainText('打合せの確認事項');
 });
 test('PDF and PPTX export all pages at physical A4 size including backgrounds and SVG',async({page},testInfo)=>{
- test.setTimeout(120000);await page.locator('#preset').selectOption('794,1123');await importPDF(page);
+ test.setTimeout(120000);await settingsControl(page,'#preset').selectOption('794,1123');await importPDF(page);
  await page.locator('#components button').getByText('矢印',{exact:true}).click();await placeDefaultLine(page);await page.locator('#pStrokeWidth').fill('3');await page.locator('#pStroke').fill('#172235');
  const pdf=await download(page,'#exportPdf');expect(pdf.subarray(0,5).toString()).toBe('%PDF-');const text=pdf.toString('latin1');expect((text.match(/\/Type \/Page\b/g)||[])).toHaveLength(2);expect(text).toMatch(/595\.2\d* 841\.8\d*/);
  const pptx=await download(page,'#exportPptx'),zip=await JSZip.loadAsync(pptx);expect(Object.keys(zip.files).filter(n=>/^ppt\/slides\/slide\d+\.xml$/.test(n))).toHaveLength(2);expect(Object.keys(zip.files).filter(n=>/^ppt\/media\/.*\.png$/.test(n)).length).toBeGreaterThanOrEqual(2);const pageSize=(await zip.file('ppt/presentation.xml').async('string')).match(/<p:sldSz cx="(\d+)" cy="(\d+)"/);expect(Math.abs(Number(pageSize[1])-7560000)).toBeLessThan(1000);expect(Math.abs(Number(pageSize[2])-10692000)).toBeLessThan(1000);
@@ -48,5 +49,5 @@ test('standalone file imports PDF without network and background replacement pre
  await page.locator('#components button').getByText('テキスト',{exact:true}).click();await placePendingObject(page);await page.locator('#pText').fill('残す注記');
  const before=await saved(page),single=new jsPDF();single.text('Replacement',20,30);await page.locator('#replaceFile').setInputFiles({name:'replacement.pdf',mimeType:'application/pdf',buffer:Buffer.from(single.output('arraybuffer'))});await expect(page.locator('#meetingStatus')).toContainText('取り込みました');
  const after=await saved(page);expect(after.screens).toHaveLength(2);expect(after.screens[0].elements).toEqual(before.screens[0].elements);expect(after.screens[0].background.name).toContain('replacement.pdf');expect(outbound).toEqual([]);
- await page.locator('#bgRemove').click();expect((await saved(page)).screens[0].background).toBeUndefined();await page.locator('#undo').click();expect(await saved(page)).toEqual(after);
+ await settingsControl(page,'#bgRemove').click();expect((await saved(page)).screens[0].background).toBeUndefined();await page.locator('#undo').click();expect(await saved(page)).toEqual(after);
 });

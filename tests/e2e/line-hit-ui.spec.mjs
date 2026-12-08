@@ -1,3 +1,4 @@
+import {settingsControl} from './editor-panels.mjs';
 import {clickToolbar} from './editor-panels.mjs';
 import {confirmTwoPointDraft,freezePendingPlacement} from './editor-panels.mjs';
 import {placePendingObject} from './editor-panels.mjs';
@@ -20,7 +21,7 @@ for(const type of ['line','arrow','polyline','curve'])test(type+' empty bounds p
  await click(page,170,170);await drag(page,170,170,20,0);const moved=(await saved(page)).screens[0].elements[1];expect([moved.x,moved.y]).toEqual([70,50]);await page.locator('#undo').click();expect((await saved(page)).screens[0].elements[1]).toEqual(line(type));
 });
 for(const z of ['0.5','1','1.5'])test('thin horizontal line has a screen sized hit tolerance at zoom '+z,async({page})=>{
- await load(page,[line('line',{h:20,points:[[0,0],[1,0]],strokeWidth:1})]);await page.locator('#zoom').selectOption(z);const p=await at(page,170,50);await page.mouse.click(p.x,p.y+4);await confirmTwoPointDraft(page);await expect(page.locator('[data-id="line"]')).toHaveClass(/selected/);await page.mouse.click(p.x,p.y+16);await confirmTwoPointDraft(page);await expect(page.locator('.element.selected')).toHaveCount(0);
+ await load(page,[line('line',{h:20,points:[[0,0],[1,0]],strokeWidth:1})]);await settingsControl(page,'#zoom').selectOption(z);const p=await at(page,170,50);await page.mouse.click(p.x,p.y+4);await confirmTwoPointDraft(page);await expect(page.locator('[data-id="line"]')).toHaveClass(/selected/);await page.mouse.click(p.x,p.y+16);await confirmTwoPointDraft(page);await expect(page.locator('.element.selected')).toHaveCount(0);
 });
 test('polyline gaps and curve control polygon are not selectable; actual segments and curve remain selectable',async({page})=>{
  await load(page,[line('polyline',{points:[[0,0],[.5,1],[1,0]]})]);await click(page,170,100);await expect(page.locator('.element.selected')).toHaveCount(0);await click(page,110,170);await expect(page.locator('[data-id="line"]')).toHaveClass(/selected/);

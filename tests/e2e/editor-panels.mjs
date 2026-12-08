@@ -45,5 +45,22 @@ export async function openToolbarControl(locator){
  const menu=locator.locator('xpath=ancestor::details[@data-toolbar-menu]');
  if(await menu.count()&&!await menu.evaluate(n=>n.open))await menu.locator(':scope > summary').click();
 }
-export async function clickToolbar(locator,options){await openToolbarControl(locator);await locator.click(options)}
-export async function selectToolbar(locator,value){await openToolbarControl(locator);await locator.selectOption(value)}
+// Settings controls now live in a modal. Open only for the action and close afterward.
+export async function withSettingsControl(locator,action){
+ const dialog=locator.locator('xpath=ancestor::dialog[@id="screenSettingsDialog"]');
+ if(!await dialog.count())return action();
+ const page=locator.page(),wasOpen=await dialog.evaluate(n=>n.open);
+ if(!wasOpen)await page.locator('#quickSettingsPanel').click();
+ try{
+  await locator.evaluate(n=>{for(let p=n.parentElement;p&&p.tagName!=='DIALOG';p=p.parentElement)if(p.tagName==='DETAILS')p.open=true});
+  return await action();
+ }finally{if(!wasOpen&&await dialog.evaluate(n=>n.open))await page.locator('#closeScreenSettings').click()}
+}
+export async function clickToolbar(locator,options){await openToolbarControl(locator);await withSettingsControl(locator,()=>locator.click(options))}
+export async function selectToolbar(locator,value){await openToolbarControl(locator);await withSettingsControl(locator,()=>locator.selectOption(value))}
+
+// Perform real user actions on settings controls, including modal open/close.
+export function settingsControl(page,selector){
+ const locator=page.locator(selector);
+ return Object.fromEntries(['click','check','uncheck','selectOption','fill','press','setChecked'].map(method=>[method,(...args)=>withSettingsControl(locator,()=>locator[method](...args))]));
+}
