@@ -50,3 +50,12 @@ test('settings UI source is valid classic JavaScript and loaded before editor in
  assert.equal(html.split(link).length,2);
  assert.ok(html.indexOf(link)<html.indexOf('window.KaigiNoteEditorUI.setupRevisedUI($,document)'));
 });
+
+test('marquee controller loads before editor initialization',()=>{
+ const source=readFileSync(new URL('../src/editor/marquee-selection.js',import.meta.url),'utf8');
+ const window={};new Script(source).runInNewContext({window});
+ assert.equal(typeof window.KaigiNoteMarquee.setupMarqueeSelection,'function');
+ const link='<script src="src/editor/marquee-selection.js"></script>';
+ assert.equal(html.split(link).length,2);
+ assert.ok(html.indexOf(link)<html.indexOf('window.KaigiNoteMarquee.setupMarqueeSelection('));
+});

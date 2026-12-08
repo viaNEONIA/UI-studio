@@ -2,8 +2,8 @@ import { test, expect } from '@playwright/test';
 
 const shape=(id,x,y,locked=false)=>({id,type:'box',name:id,x,y,w:60,h:50,text:'',bg:'#ffffff',color:'#172235',font:16,radius:0,locked});
 const callout={...shape('callout',100,100),type:'text',w:300,h:240,text:'確認事項',stroke:'#ff0000',strokeWidth:2,callout:{box:[.6,.1,.35,.25],points:[[.05,.9],[.5,.225],[.6,.225]]}};
-async function load(page,lockedBackground=false){
- await page.goto('/');
+async function load(page,lockedBackground=false,url='/'){
+ await page.goto(url);
  await page.locator('#startupBegin').click();
  await expect(page.locator('#startupDialog')).not.toBeVisible();
  const note={version:1,width:600,height:500,screens:[{id:'s1',name:'ページ 1',elements:[shape('under',300,270),shape('second',70,360),shape('locked',170,360,true),callout]}]};
@@ -133,4 +133,18 @@ test('unbuilt local HTML loads extracted settings UI and author field',async({pa
  await expect(page.locator('#screenSettingsDialog')).not.toBeVisible();
  await page.locator('#quickSettingsPanel').click();
  await expect(page.locator('#pdfAuthor')).toHaveValue('設備担当');
+});
+
+test('unbuilt local HTML: marquee selects and Escape cancels a pending drag',async({page})=>{
+ const {pathToFileURL}=await import('node:url');
+ await load(page,false,pathToFileURL(process.cwd()+'/index.html').href);
+ const start=await point(page,40,340),end=await point(page,250,440);
+ await page.mouse.move(start.x,start.y);await page.mouse.down();await page.mouse.move(end.x,end.y,{steps:5});
+ await expect(page.locator('.marquee-selection')).toBeVisible();
+ await page.keyboard.press('Escape');await page.mouse.up();
+ await expect(page.locator('.marquee-selection')).toHaveCount(0);
+ await expect(page.locator('[data-id="second"]')).not.toHaveClass(/selected|multi/);
+ await page.mouse.move(start.x,start.y);await page.mouse.down();await page.mouse.move(end.x,end.y,{steps:5});await page.mouse.up();
+ await expect(page.locator('[data-id="second"]')).toHaveClass(/selected/);
+ await expect(page.locator('[data-id="locked"]')).not.toHaveClass(/selected|multi/);
 });
