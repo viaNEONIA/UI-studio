@@ -23,10 +23,12 @@ test('settings dialog and toolbar use existing controls',async({page})=>{
  await expect(page.locator('#primaryToolbar #modeLabel')).toBeVisible();
  await page.locator('#quickSettingsPanel').click();
  await expect(page.locator('#screenSettingsDialog')).toBeVisible();
- for(const id of ['preset','canvasW','canvasH','applySize','fitZoom','importDocument','replaceBackground','bgVisible','bgLocked','bgOpacity','snapOn','crosshairCursor','gridOn','gridSize','zoom','autoLayoutOn','pdfExportMode','pdfAuthor','importHTML','htmlSource','exportAI','exportHTMLSource']){
+ for(const id of ['preset','canvasW','canvasH','applySize','fitZoom','importDocument','replaceBackground','bgVisible','bgLocked','bgOpacity','crosshairCursor','gridOn','gridSize','zoom','autoLayoutOn','pdfExportMode','pdfAuthor','importHTML','htmlSource','exportHTMLSource']){
   await expect(page.locator('#screenSettingsDialog #'+id)).toBeVisible();
  }
  await expect(page.locator('#screenSettings > summary')).toBeHidden();
+ await expect(page.locator('#placementControls #snapOn')).toBeVisible();
+ await expect(page.locator('#exportMenu #exportAI')).toBeAttached();
  await expect(page.locator('#pdfExportOptions > summary')).toBeVisible();
  await page.locator('#pdfAuthor').fill('試験作成者');
  await page.locator('#pdfExportMode').selectOption('editable');
@@ -44,6 +46,8 @@ test('settings dialog and toolbar use existing controls',async({page})=>{
  await expect(page.locator('#pdfExportMode')).toHaveValue('editable');
  await page.locator('#closeScreenSettings').click();
  await expect(page.locator('#screenSettingsDialog')).not.toBeVisible();
+ await page.locator('#exportMenu > summary').click();
+ await expect(page.locator('#exportMenu #exportAI')).toBeVisible();
 });
 test('callout empty area passes through to lower object; text box remains selectable',async({page})=>{
  await load(page);
