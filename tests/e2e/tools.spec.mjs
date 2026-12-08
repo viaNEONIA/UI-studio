@@ -1,3 +1,4 @@
+import {settingsControl} from './editor-panels.mjs';
 import {clickToolbar} from './editor-panels.mjs';
 import {confirmTwoPointDraft} from './editor-panels.mjs';
 import {placePendingObject} from './editor-panels.mjs';
@@ -31,7 +32,7 @@ test('text aligns horizontally and vertically without changing the outer positio
  await expect(page.locator('.element > div').first()).toHaveCSS('text-align','center');const bounds=await page.locator('.element > div').first().boundingBox(),textBounds=await page.locator('.element > div > div').first().boundingBox();expect(Math.abs(bounds.y+bounds.height-textBounds.y-textBounds.height)).toBeLessThan(1);const after=(await saved(page)).screens[0].elements[0];expect([after.x,after.y,after.w,after.h]).toEqual([before.x,before.y,before.w,before.h]);
 });
 test('wheel-only zoom, middle drag and arrow pan work in editing and viewing',async({page})=>{
- await page.locator('#preset').selectOption('1587,1123');await page.locator('#zoom').selectOption('1.5');const work=page.locator('#workspace'),r=await work.boundingBox();await page.mouse.move(r.x+r.width/2,r.y+r.height/2);const before=Number(await page.locator('#zoom').inputValue());await page.mouse.wheel(0,-100);await expect.poll(async()=>Number(await page.locator('#zoom').inputValue())).toBeGreaterThan(before);
+ await settingsControl(page,'#preset').selectOption('1587,1123');await settingsControl(page,'#zoom').selectOption('1.5');const work=page.locator('#workspace'),r=await work.boundingBox();await page.mouse.move(r.x+r.width/2,r.y+r.height/2);const before=Number(await page.locator('#zoom').inputValue());await page.mouse.wheel(0,-100);await expect.poll(async()=>Number(await page.locator('#zoom').inputValue())).toBeGreaterThan(before);
  await page.locator('#viewMode').click();await page.mouse.move(r.x+150,r.y+150);await page.mouse.down({button:'middle'});await page.mouse.move(r.x+50,r.y+50);await page.mouse.up({button:'middle'});const start=await work.evaluate(n=>({x:n.scrollLeft,y:n.scrollTop}));expect(start.y).toBeGreaterThan(0);await page.locator('#viewMode').blur();await page.keyboard.press('ArrowDown');expect(await work.evaluate(n=>n.scrollTop)).toBeGreaterThan(start.y);
  const count=await page.locator('.element').count();await page.locator('#addCircle').click();await placePendingObject(page);await expect(page.locator('.element')).toHaveCount(count);
  const old=Number(await page.locator('#zoom').inputValue());await page.mouse.move(r.x+r.width/2,r.y+r.height/2);await page.mouse.wheel(0,100);await expect.poll(async()=>Number(await page.locator('#zoom').inputValue())).toBeLessThan(old);
@@ -62,7 +63,7 @@ test('repository root HTML initializes all basic toolbar handlers without a buil
  const {pathToFileURL}=await import('node:url');const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(pathToFileURL(process.cwd()+'/index.html').href);await expandEditorPanels(page);
  await page.locator('#handTool').click();await expect(page.locator('#handTool')).toHaveAttribute('aria-pressed','true');const initialZoom=Number(await page.locator('#zoom').inputValue());await page.locator('#meetingZoomIn').click();expect(Number(await page.locator('#zoom').inputValue())).toBeGreaterThan(initialZoom);await page.locator('#meetingZoomOut').click();await page.locator('#meetingFit').click();
  await page.locator('#viewMode').click();await expect(page.locator('#viewMode')).toHaveAttribute('aria-pressed','true');await page.locator('#viewMode').click();await expect(page.locator('#viewMode')).toHaveAttribute('aria-pressed','false');await page.locator('#laserTool').click();await expect(page.locator('.laser-dot')).toBeVisible();await page.keyboard.press('Escape');
- const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');const chooserPromise=page.waitForEvent('filechooser');await page.locator('#importDocument').click();const chooser=await chooserPromise;await chooser.setFiles({name:'image.png',mimeType:'image/png',buffer:png});await expect(page.locator('#device > .document-background')).toHaveCount(1);await expect(page.locator('#meetingStatus')).toContainText('取り込みました');
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');const chooserPromise=page.waitForEvent('filechooser');await settingsControl(page,'#importDocument').click();const chooser=await chooserPromise;await chooser.setFiles({name:'image.png',mimeType:'image/png',buffer:png});await expect(page.locator('#device > .document-background')).toHaveCount(1);await expect(page.locator('#meetingStatus')).toContainText('取り込みました');
  await page.locator('#meetingMode').click();await expect(page.locator('aside.left')).toBeHidden();await page.locator('#meetingMode').click();await expect(page.locator('aside.left')).toBeVisible();expect(errors).toEqual([]);
 });
 test('unbuilt root HTML explains unavailable PDF features and keeps controls responsive',async({page})=>{
@@ -71,7 +72,7 @@ test('unbuilt root HTML explains unavailable PDF features and keeps controls res
 });
 
 test('wheel zoom anchors the pointer and leaves sidebar scrolling and browser scale alone',async({page})=>{
- await page.locator('#preset').selectOption('1587,1123');await page.locator('#zoom').selectOption('1.5');
+ await settingsControl(page,'#preset').selectOption('1587,1123');await settingsControl(page,'#zoom').selectOption('1.5');
  const work=page.locator('#workspace'),r=await work.boundingBox(),pointer={x:r.x+r.width*.6,y:r.y+r.height*.6};await page.mouse.move(pointer.x,pointer.y);
  const point=()=>page.evaluate(p=>{const d=document.querySelector('#device').getBoundingClientRect(),z=Number(document.querySelector('#zoom').value);return [(p.x-d.left)/z,(p.y-d.top)/z]},pointer);
  const before=await point(),z=Number(await page.locator('#zoom').inputValue());await page.mouse.wheel(0,-100);await expect.poll(async()=>Number(await page.locator('#zoom').inputValue())).toBeGreaterThan(z);const after=await point();expect(after[0]).toBeCloseTo(before[0],0);expect(after[1]).toBeCloseTo(before[1],0);expect(await page.evaluate(()=>window.visualViewport.scale)).toBe(1);
