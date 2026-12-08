@@ -58,3 +58,9 @@ export async function withSettingsControl(locator,action){
 }
 export async function clickToolbar(locator,options){await openToolbarControl(locator);await withSettingsControl(locator,()=>locator.click(options))}
 export async function selectToolbar(locator,value){await openToolbarControl(locator);await withSettingsControl(locator,()=>locator.selectOption(value))}
+
+// Perform real user actions on settings controls, including modal open/close.
+export function settingsControl(page,selector){
+ const locator=page.locator(selector);
+ return Object.fromEntries(['click','check','uncheck','selectOption','fill','press','setChecked'].map(method=>[method,(...args)=>withSettingsControl(locator,()=>locator[method](...args))]));
+}
