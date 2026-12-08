@@ -78,3 +78,21 @@ test('rotation UI loads before init and respects view-only mode',()=>{
  assert.equal(item.rotation,90);assert.equal(snapshots,1);assert.equal(renders,1);
  assert.equal(item.x,0);assert.equal(item.y,0);
 });
+
+test('drawing overlays load before editor use and hide crosshair in view-only mode',()=>{
+ const source=readFileSync(new URL('../src/editor/drawing-overlays.js',import.meta.url),'utf8');
+ const window={};new Script(source).runInNewContext({window});
+ const api=window.KaigiNoteDrawingOverlays;
+ for(const name of ['renderCursorCrosshair','renderMidpointReference','renderCircleCenters'])assert.equal(typeof api[name],'function');
+ const link='<script src="src/editor/drawing-overlays.js"></script>';
+ assert.equal(html.split(link).length,2);
+ assert.ok(html.indexOf(link)<html.indexOf('window.KaigiNoteDrawingOverlays.renderCursorCrosshair('));
+ let removed=0,added=0;
+ const svg={classList:{add(){}},setAttribute(){}};
+ const document={querySelector:()=>({remove:()=>removed++}),createElementNS:()=>svg};
+ const controls={crosshairCursor:{checked:true},zoom:{value:2},workspace:{classList:{contains:()=>false}},device:{append:()=>added++}};
+ const ctx={$:id=>controls[id],document,viewOnly:true,laserEnabled:false,project:{width:100,height:100}};
+ api.renderCursorCrosshair(ctx,[50,50]);assert.equal(added,0);
+ api.renderCursorCrosshair({...ctx,viewOnly:false},[50,50]);assert.equal(added,1);
+ assert.equal(removed,2);assert.match(svg.innerHTML,/stroke-width="0.5"/);
+});
