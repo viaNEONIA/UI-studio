@@ -71,3 +71,51 @@ for(const lockedBackground of [false,true])test('marquee selects fully enclosed 
  await expect(page.locator('[data-id="callout"]')).not.toHaveClass(/selected|multi/);
  await expect(page.locator('.marquee-selection')).toHaveCount(0);
 });
+
+test('Full HD: settings sections are reachable and keyboard shortcuts do not leak into editor',async({page})=>{
+ await page.setViewportSize({width:1920,height:1080});
+ await load(page);
+ const snap=await page.locator('#snapOn').isChecked(),angle=await page.locator('#angleLock').isChecked();
+ const button=page.locator('#quickSettingsPanel'),dialog=page.locator('#screenSettingsDialog');
+ await button.click();
+ await expect(dialog).toBeVisible();
+ for(const id of ['pdfExportOptions','objectDefaults','circleCenterSettings','htmlSlidePanel']){
+  const section=dialog.locator('#'+id),summary=section.locator(':scope > summary');
+  await expect(summary).toBeVisible();
+  const wasOpen=await section.evaluate(n=>n.open);
+  await summary.click();
+  await expect.poll(()=>section.evaluate(n=>n.open)).toBe(!wasOpen);
+  await summary.click();
+  await expect.poll(()=>section.evaluate(n=>n.open)).toBe(wasOpen);
+ }
+ await page.locator('#pdfAuthor').fill('設備担当 → φ');
+ await page.locator('#pdfAuthor').press('End');
+ await page.keyboard.type('fq');
+ await expect(page.locator('#pdfAuthor')).toHaveValue('設備担当 → φfq');
+ await expect(page.locator('#snapOn')).toHaveJSProperty('checked',snap);
+ await expect(page.locator('#angleLock')).toHaveJSProperty('checked',angle);
+ await page.keyboard.press('Escape');
+ await expect(dialog).not.toBeVisible();
+ await expect(button).toBeFocused();
+ await expect(button).toHaveAttribute('aria-expanded','false');
+ await expect(page.locator('#device .element')).toHaveCount(4);
+});
+test('Full HD: save and output menus open exclusively and settings closes the menus',async({page})=>{
+ await page.setViewportSize({width:1920,height:1080});
+ await load(page);
+ const save=page.locator('#saveMenu'),output=page.locator('#exportMenu');
+ await save.locator(':scope > summary').click();
+ for(const id of ['saveNoteAs','backupZip','saveJson','loadJson'])await expect(save.locator('#'+id)).toBeVisible();
+ await output.locator(':scope > summary').click();
+ await expect(save).not.toHaveAttribute('open','');
+ for(const id of ['exportHtml','exportPptx','exportPng','exportPdf','exportAI'])await expect(output.locator('#'+id)).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(output.locator('#exportPdf')).toBeHidden();
+ await expect(output.locator(':scope > summary')).toBeFocused();
+ await output.locator(':scope > summary').click();
+ await page.locator('#quickSettingsPanel').click();
+ await expect(page.locator('#screenSettingsDialog')).toBeVisible();
+ await expect(output.locator('#exportPdf')).toBeHidden();
+ await page.locator('#closeScreenSettings').click();
+ await expect(page.locator('#screenSettingsDialog')).not.toBeVisible();
+});
