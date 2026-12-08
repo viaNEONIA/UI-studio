@@ -59,3 +59,22 @@ test('marquee controller loads before editor initialization',()=>{
  assert.equal(html.split(link).length,2);
  assert.ok(html.indexOf(link)<html.indexOf('window.KaigiNoteMarquee.setupMarqueeSelection('));
 });
+
+test('rotation UI loads before init and respects view-only mode',()=>{
+ const source=readFileSync(new URL('../src/editor/rotation-ui.js',import.meta.url),'utf8');
+ const window={};new Script(source).runInNewContext({window});
+ const api=window.KaigiNoteRotationUI;
+ assert.equal(typeof api.setupRotationHandle,'function');
+ const link='<script src="src/editor/rotation-ui.js"></script>';
+ assert.equal(html.split(link).length,2);
+ assert.ok(html.indexOf(link)<html.indexOf('window.KaigiNoteRotationUI.setupRotationHandle('));
+ const controls={rotationStep:{value:90},rotationSnap:{checked:true},rotateApply:{},rotateLeft:{},rotateRight:{},rotationDegrees:{value:90}};
+ const item={type:'box',x:0,y:0,w:10,h:10,rotation:0};
+ let locked=true, snapshots=0,renders=0;
+ api.setupRotationControls({$:id=>controls[id],chosen:()=>[item],isViewOnly:()=>locked,rotationSelectionBounds:()=>({left:0,top:0,right:10,bottom:10}),snapshot:()=>snapshots++,render:()=>renders++});
+ controls.rotateRight.onclick();
+ assert.equal(item.rotation,0);assert.equal(snapshots,0);
+ locked=false;controls.rotateRight.onclick();
+ assert.equal(item.rotation,90);assert.equal(snapshots,1);assert.equal(renders,1);
+ assert.equal(item.x,0);assert.equal(item.y,0);
+});
