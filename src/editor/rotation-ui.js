@@ -42,7 +42,7 @@ function setupRotationHandle({$,document,chosen,isViewOnly,isDrawing,rotationSel
 function setupRotationControls({$,chosen,isViewOnly,rotationSelectionBounds,snapshot,render}){
  const supported=()=>chosen().filter(e=>['box','triangle','circle','image'].includes(e.type));
  const apply=(raw)=>{
-  const list=supported(),number=Number(raw);if(!list.length||!Number.isFinite(number)||viewOnly)return;
+  const list=supported(),number=Number(raw);if(!list.length||!Number.isFinite(number)||isViewOnly())return;
   const step=Number($('rotationStep').value),angle=$('rotationSnap').checked?Math.round(number/step)*step:number;
   if(!angle)return;
   const {left,top,right,bottom}=rotationSelectionBounds(list);
