@@ -2,6 +2,9 @@ Kaigi Note Sans JP
 Modified and subsetted Noto Sans CJK JP for Japanese JIS X 0213 and common symbols.
 Source: https://github.com/notofonts/noto-cjk
 Copyright 2014-2021 Adobe and Google.
+Additional glyph sources: Noto Sans CJK JP, Noto Sans Math (Copyright 2018 Google LLC), Noto Sans Symbols (Copyright 2016 Google LLC).
+Source: https://github.com/notofonts/noto-fonts
+All additional glyphs are distributed under the same SIL Open Font License 1.1.
 Reserved font names: Source, Noto.
 
 License: SIL-1.1
