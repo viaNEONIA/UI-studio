@@ -246,6 +246,8 @@ PDFは元資料のページ寸法を保持します。用紙プリセットは�
 
 ## 開発・ビルド・検証
 
+開発用の `index.html` は編集画面のテンプレートです。基本CSSと改良UIのCSSは `src/styles/editor-base.css` と `src/styles/editor-revised.css` に分離し、ビルド時に元の順序でHTMLへ埋め込みます。使用時は従来どおり `dist/index.html` 単体を開いてください。
+
 Node.js **24系**を使用します。
 
 ```bash
