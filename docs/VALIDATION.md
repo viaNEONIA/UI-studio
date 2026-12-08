@@ -1,6 +1,6 @@
 # 実装済み対策の検証記録
 
-更新日：2026年11月20日（日本時間）
+更新日：2026年12月8日（日本時間）
 
 ## PR #42
 
@@ -11,14 +11,14 @@
 
 技術根拠：実装元の[FreeText仕様説明](https://www.embedpdf.com/docs/engine/annotations/free-text#how-its-stored)。PDF注釈のDA・RC・DS・Cを分離して保存する形式を参照。独立したMuPDFの再編集・再保存でも線色を指定するDAが赤のまま保持されることを確認。
 
-## 未完了の実機確認（未修正一覧とは別管理）
+## 利用者実機評価（2026年12月8日）
 
-- Acrobatで引き出し線付き文字を編集し、線色・文字色・背景色がそれぞれ維持されること。
-- 0／90／180／270度ページで文字の向き・配置を維持すること。
-- 埋め込み日本語フォントの警告が出ず、編集→保存→再表示できること。
+03 回転出力、04 Acrobat引き出し線色、05 Acrobat文字方向、07 コメント作成者、08 複数図形・スタンプ回転、17 HTML取り込み、22 PDFレイヤー保持（現行仕様に対する評価）は実機OK。対象版・環境・試験条件の詳細は未提供。
 
-Acrobat実機確認は未実施です。対策実装済みでも、Acrobatで解消済みと断定しません。修正前のPDFは自動更新されないため、修正版HTMLから再出力します。確認時はHTML版、Acrobat製品名・バージョン、OSと結果を[Issue #41](https://github.com/viaNEONIA/UI-studio/issues/41)へ記録します。
+## 残る検証
 
-## 検証
+06 日本語フォント互換性（編集・保存・再表示・印刷）は未評価。23 未収録文字は優先改善する。その他未評価項目09〜16、18、29は[開発評価・対応方針](DEVELOPMENT_POLICY.md)に従う。Acrobat関連の過去経緯は[Issue #41](https://github.com/viaNEONIA/UI-studio/issues/41)参照。
 
-ローカル単体81件成功。ローカルChromiumはsocket制約で起動できないため、操作テストはPRのGitHub Actionsで実行します。CI結果はPR本文に記録します。
+## 自動検証
+
+PR #54の[CI](https://github.com/viaNEONIA/UI-studio/actions/runs/48073922811)は成功。実機報告と自動検証を区別する。
