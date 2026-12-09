@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Script } from 'node:vm';
+import { editorScripts, inlineEditorScripts } from '../scripts/inline-editor-scripts.mjs';
 import { inlineEditorStyles } from '../scripts/inline-editor-styles.mjs';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -204,4 +205,20 @@ test('note load validates JSON and ZIP before replacing editor state',async()=>{
  ctx.window.MeetingTools.unpackBackup=async()=>({note});assert.equal((await api.readZIP(ctx)).settings,null);
  ctx.window.MeetingTools.unpackBackup=async()=>({note,settings:'{}'});await assert.rejects(api.readZIP(ctx),/invalid settings/);
  await assert.rejects(api.readZIP({...ctx,window:{}}),/配布版/);
+});
+
+test('standalone build embeds every editor script in source order',async()=>{
+ const result=await inlineEditorScripts(html);
+ let previous=-1;
+ for(const name of editorScripts){
+  const source=readFileSync(new URL('../src/editor/'+name+'.js',import.meta.url),'utf8');
+  const offset=result.indexOf('<script>'+source+'</script>');
+  assert.ok(offset>previous,name);previous=offset;
+ }
+ assert.doesNotMatch(result,/<script src="src\/editor\//);
+ const first='<script src="src/editor/'+editorScripts[0]+'.js"></script>';
+ const second='<script src="src/editor/'+editorScripts[1]+'.js"></script>';
+ await assert.rejects(inlineEditorScripts(html.replace(first,'')),/list\/order/);
+ await assert.rejects(inlineEditorScripts(html.replace(first,first+first)),/list\/order/);
+ await assert.rejects(inlineEditorScripts(html.replace(first,'__SWAP__').replace(second,first).replace('__SWAP__',second)),/list\/order/);
 });
