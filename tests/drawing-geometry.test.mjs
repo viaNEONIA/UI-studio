@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 function fn(name){const start=html.indexOf('function '+name+'('),end=html.indexOf('\n',start);return html.slice(start,end)}
-const context=vm.createContext({project:{width:500,height:400},Math,Error,Set,Number});
+const context=vm.createContext({window:{},project:{width:500,height:400},Math,Error,Set,Number});
+vm.runInContext(readFileSync(new URL('../src/editor/guidelines.js',import.meta.url),'utf8'),context);
 for(const name of ['onGuide','guideIntersection','clippedGuide','validateGuidelines'])vm.runInContext(fn(name),context);
 const segment={id:'s',x:100,y:120,dx:160,dy:80,segment:true};
 test('finite guide clips at its endpoints and infinite legacy guide reaches canvas edges',()=>{
