@@ -149,3 +149,22 @@ test('property inspector module loads before initialization and reflects palette
  api.renderColorPalettes({...ctx,viewOnly:true});
  assert.equal(controls.outlinePalette.children[0].disabled,true);
 });
+
+test('recovery storage preserves database name, latest key and transaction completion',async()=>{
+ const source=readFileSync(new URL('../src/editor/recovery-storage.js',import.meta.url),'utf8');
+ const window={};new Script(source).runInNewContext({window});
+ const api=window.KaigiNoteRecovery;
+ const link='<script src="src/editor/recovery-storage.js"></script>';
+ assert.equal(html.split(link).length,2);
+ assert.ok(html.indexOf(link)<html.indexOf('window.KaigiNoteRecovery.openRecovery('));
+ const calls=[],request={},read={},tx={objectStore(name){calls.push(name);return {put(data,key){calls.push(data,key)},get(key){calls.push(key);return read}}}};
+ const db={createObjectStore(name){calls.push(name)},transaction(...args){calls.push(...args);return tx}};
+ const opening=api.openRecovery({open(...args){calls.push(...args);return request}});
+ request.result=db;request.onupgradeneeded();request.onsuccess();
+ assert.equal(await opening,db);
+ const data='{"screens":[]}';
+ const writing=api.writeLatest(db,data);tx.oncomplete();await writing;
+ const reading=api.readLatest(db);read.result=data;read.onsuccess();assert.equal(await reading,data);
+ assert.deepEqual(calls,['ui-studio-recovery',1,'projects','projects','readwrite','projects',data,'latest','projects','projects','latest']);
+ const failing=api.writeLatest(db,data);tx.error=new Error('quota');tx.onabort();await assert.rejects(failing,/quota/);
+});
