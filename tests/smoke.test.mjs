@@ -111,3 +111,22 @@ test('guide module loads before editor and clips guides to page boundaries',()=>
  assert.deepEqual(Array.from(clippedGuide({x:-20,y:20,dx:50,dy:0,segment:true},page)),[0,20,30,20]);
  assert.equal(clippedGuide({x:0,y:90,dx:1,dy:0},page),null);
 });
+
+test('layer list preserves stacking order, locked navigation and editable selection',()=>{
+ const source=readFileSync(new URL('../src/editor/layer-ui.js',import.meta.url),'utf8');
+ const window={};new Script(source).runInNewContext({window});
+ const link='<script src="src/editor/layer-ui.js"></script>';
+ assert.equal(html.split(link).length,2);
+ assert.ok(html.indexOf(link)<html.indexOf('window.KaigiNoteLayerUI.renderLayers('));
+ const node=()=>({children:[],dataset:{},setAttribute(){},append(...items){this.children.push(...items)}});
+ const controls={layers:node(),layerLock:node()};
+ const elements=[{id:'a',type:'box',locked:false},{id:'b',type:'circle',locked:true}];
+ const actions=[];
+ window.KaigiNoteLayerUI.renderLayers({$:id=>controls[id],document:{createElement:node},screen:()=>({elements}),multi:new Set(['a']),isViewOnly:()=>false,esc:s=>s,layerLabel:e=>e.id,navigateLayer:e=>actions.push('navigate:'+e.id),selectItem:id=>actions.push('select:'+id),render(){},centerLayer(){},snapshot(){}});
+ const [top,bottom]=controls.layers.children;
+ assert.equal(top.children[0].dataset.locked,'true');
+ assert.equal(bottom.children[0].className,'layer sel');
+ top.children[0].onclick({});bottom.children[0].onclick({});
+ assert.deepEqual(actions,['navigate:b','select:a']);
+ assert.equal(controls.layerLock.disabled,false);
+});
