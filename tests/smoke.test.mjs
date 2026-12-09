@@ -186,3 +186,22 @@ test('note save module preserves file handle, download fallback and abort behavi
  writable.write=async()=>{throw Error('write failed')};calls.length=0;
  await assert.rejects(api.saveJSON(ctx),/write failed/);assert.deepEqual(calls,['abort']);
 });
+
+test('note load validates JSON and ZIP before replacing editor state',async()=>{
+ const source=readFileSync(new URL('../src/editor/note-load.js',import.meta.url),'utf8');
+ const window={};new Script(source).runInNewContext({window});
+ const api=window.KaigiNoteLoad,link='<script src="src/editor/note-load.js"></script>';
+ assert.equal(html.split(link).length,2);
+ assert.ok(html.indexOf(link)<html.indexOf('window.KaigiNoteLoad.readJSON('));
+ const validateProject=p=>{if(!Array.isArray(p.screens))throw Error('invalid note');return p};
+ const validatePropertySettings=s=>{if(!Array.isArray(s.presets))throw Error('invalid settings');return s};
+ const note='{"screens":[{"id":"a"}]}';
+ assert.equal((await api.readJSON({text:async()=>note},validateProject)).screens[0].id,'a');
+ await assert.rejects(api.readJSON({text:async()=>'{bad'},validateProject));
+ await assert.rejects(api.readJSON({text:async()=>'{}'},validateProject),/invalid note/);
+ const ctx={window:{MeetingTools:{unpackBackup:async()=>({note,settings:'{"presets":[]}'})}},file:{},validateProject,validatePropertySettings};
+ const result=await api.readZIP(ctx);assert.equal(result.data.screens[0].id,'a');assert.equal(result.settings.presets.length,0);
+ ctx.window.MeetingTools.unpackBackup=async()=>({note});assert.equal((await api.readZIP(ctx)).settings,null);
+ ctx.window.MeetingTools.unpackBackup=async()=>({note,settings:'{}'});await assert.rejects(api.readZIP(ctx),/invalid settings/);
+ await assert.rejects(api.readZIP({...ctx,window:{}}),/配布版/);
+});
