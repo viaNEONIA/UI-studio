@@ -168,3 +168,21 @@ test('recovery storage preserves database name, latest key and transaction compl
  assert.deepEqual(calls,['ui-studio-recovery',1,'projects','projects','readwrite','projects',data,'latest','projects','projects','latest']);
  const failing=api.writeLatest(db,data);tx.error=new Error('quota');tx.onabort();await assert.rejects(failing,/quota/);
 });
+
+test('note save module preserves file handle, download fallback and abort behavior',async()=>{
+ const source=readFileSync(new URL('../src/editor/note-save.js',import.meta.url),'utf8');
+ const window={};new Script(source).runInNewContext({window});
+ const api=window.KaigiNoteSave,link='<script src="src/editor/note-save.js"></script>';
+ assert.equal(html.split(link).length,2);
+ assert.ok(html.indexOf(link)<html.indexOf('window.KaigiNoteSave.saveJSON('));
+ const calls=[],data='{"screens":[]}';
+ const writable={async write(value){calls.push(value)},async close(){calls.push('close')},async abort(){calls.push('abort')}};
+ const handle={async createWritable(){return writable}};
+ const ctx={window:{async showSaveFilePicker(){calls.push('picker');return handle}},data,saveAs:false,noteSaveHandle:handle,namedDownload:s=>s,download:(...args)=>calls.push(...args)};
+ assert.equal(await api.saveJSON(ctx),handle);
+ assert.deepEqual(calls,[data,'close']);
+ calls.length=0;await api.saveJSON({...ctx,saveAs:true});assert.deepEqual(calls,['picker',data,'close']);
+ calls.length=0;await api.saveJSON({...ctx,window:{}});assert.deepEqual(calls,['会議ノート.json',data,'application/json']);
+ writable.write=async()=>{throw Error('write failed')};calls.length=0;
+ await assert.rejects(api.saveJSON(ctx),/write failed/);assert.deepEqual(calls,['abort']);
+});
