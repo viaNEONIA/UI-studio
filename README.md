@@ -8,7 +8,7 @@ PDF図面や画像に線・図形・文字を書き込み、会議中の確認�
 
 ## 最新の実装と配布状況
 
-2026年11月23日（日本時間）確認。`main` にはPR [#45](https://github.com/viaNEONIA/UI-studio/pull/45)まで統合済みです。確認時点のコミットは [`8916cef`](https://github.com/viaNEONIA/UI-studio/commit/8916cef5b007f8ff8747ae4be97bef01b497a865)で、配布用タグ `latest-dev` も同じコミットを指しています。
+2026年12月9日（日本時間）確認。PR [#70](https://github.com/viaNEONIA/UI-studio/pull/70)まで統合済み。リファクタリング6工程のPR CIは合格済みです。配布タグの状態はReleaseで確認してください。
 
 | 最近追加した機能 | 内容 |
 | --- | --- |
@@ -24,14 +24,14 @@ PDF図面や画像に線・図形・文字を書き込み、会議中の確認�
 
 | 対象 | 用途・状態 |
 | --- | --- |
-| [`main`](https://github.com/viaNEONIA/UI-studio/tree/main) | 開発の統合先。PR #45まで統合済み |
+| [`main`](https://github.com/viaNEONIA/UI-studio/tree/main) | 開発の統合先。PR #70まで統合済み |
 | [`latest-dev`](https://github.com/viaNEONIA/UI-studio/releases/tag/latest-dev) | 利用者向けの最新開発版。配布用タグであり、開発ブランチではありません |
 | PR [#45](https://github.com/viaNEONIA/UI-studio/pull/45) | UI整理・文字枠リサイズ・円の中心操作。2026年11月22日にmainへ統合済み |
 | PR [#44](https://github.com/viaNEONIA/UI-studio/pull/44) | HTMLスライド取込・注釈編集・AI指示JSON。mainへ統合済み |
 
 [ブランチ情報](docs/BRANCHES.md)に統合状況を記録しています。過去の作業ブランチが残っていても、最新版とは限りません。利用する配布物は `latest-dev`、新しい開発の起点は `main` です。
 
-PR #45の[CI](https://github.com/viaNEONIA/UI-studio/actions/runs/44984432614)では、単体92件・Chromium操作314件・旧版回帰3件が成功し、単独HTMLと配布ZIPの生成も完了しています。これはAcrobat実機での注釈再編集の検証結果ではありません。Acrobatでの互換性確認は[Issue #41](https://github.com/viaNEONIA/UI-studio/issues/41)で管理しています。
+PR #70の[CI](https://github.com/viaNEONIA/UI-studio/actions/runs/48258223825)は合格済み。Acrobat等の実機確認とは区別し、[開発評価・対応方針](docs/DEVELOPMENT_POLICY.md)で管理します。
 
 ## 使い始める
 
@@ -246,7 +246,7 @@ PDFは元資料のページ寸法を保持します。用紙プリセットは�
 
 ## 開発・ビルド・検証
 
-開発用の `index.html` は編集画面のテンプレートです。基本CSSと改良UIのCSSは `src/styles/editor-base.css` と `src/styles/editor-revised.css` に分離し、ビルド時に元の順序でHTMLへ埋め込みます。使用時は従来どおり `dist/index.html` 単体を開いてください。
+開発用の `index.html` は編集画面のテンプレートです。基本CSSと改良UIのCSSは `src/styles/editor-base.css` と `src/styles/editor-revised.css` に分離し、ビルド時に元の順序でHTMLへ埋め込みます。編集用JavaScriptも `src/editor/` の10モジュールに分離し、`scripts/inline-editor-scripts.mjs` が読み込み順と埋め込みを検証します。状態管理などは引き続き `index.html` に残ります。使用時は従来どおり `dist/index.html` 単体を開いてください。
 
 Node.js **24系**を使用します。
 
