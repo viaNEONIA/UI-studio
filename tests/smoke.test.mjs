@@ -130,3 +130,22 @@ test('layer list preserves stacking order, locked navigation and editable select
  assert.deepEqual(actions,['navigate:b','select:a']);
  assert.equal(controls.layerLock.disabled,false);
 });
+
+test('property inspector module loads before initialization and reflects palette selection',()=>{
+ const source=readFileSync(new URL('../src/editor/property-ui.js',import.meta.url),'utf8');
+ const window={};new Script(source).runInNewContext({window});
+ const api=window.KaigiNotePropertyUI;
+ for(const name of ['renderProps','renderColorPalettes','renderInspectorLayout'])assert.equal(typeof api[name],'function');
+ const link='<script src="src/editor/property-ui.js"></script>';
+ assert.equal(html.split(link).length,2);
+ assert.ok(html.indexOf(link)<html.indexOf('window.KaigiNotePropertyUI.renderProps('));
+ const button=color=>({dataset:{color},closest:()=>null,setAttribute(k,v){this[k]=v}});
+ const controls=Object.fromEntries(['fillPalette','shapeFluorescentPalette','textColorPalette','outlinePalette'].map(id=>[id,{children:[button('#ff0000')]}]));
+ const item={type:'box',bg:'#ff0000',color:'#000000',stroke:'#ff0000'};
+ const ctx={$:id=>controls[id],el:()=>item,isShape:()=>true,viewOnly:false};
+ api.renderColorPalettes(ctx);
+ assert.equal(controls.fillPalette.children[0]['aria-pressed'],'true');
+ assert.equal(controls.textColorPalette.children[0]['aria-pressed'],'false');
+ api.renderColorPalettes({...ctx,viewOnly:true});
+ assert.equal(controls.outlinePalette.children[0].disabled,true);
+});
