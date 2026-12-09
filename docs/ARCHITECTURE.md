@@ -1,15 +1,17 @@
 # 構成
 
-- `index.html`: 既存エディターのHTML/CSS/JavaScriptソース。会議用ライブラリと編集処理の挿入マーカーを含む。
-- 会議・背景管理・画像取込・ページ移動・手のひら・自動復旧の処理は `index.html` に含める。基本操作はビルド時のコード挿入に依存しない。PDF/PPTXライブラリだけをビルド時に同梱する。
-- `src/meeting-tools.mjs`: PDF背景処理の公開API、html2canvasによるページ合成、jsPDFとPptxGenJSによる書き出し。配布版ではMeetingToolsとして利用。
+- `index.html`: 編集画面のHTML、編集状態、未分離の操作処理、モジュール接続。
+- `src/styles/`: 基本CSSと改良UI CSS。開発時は外部参照、配布時は埋め込み。
+- `src/editor/`: 設定UI、範囲選択、回転、描画補助表示、補助線、レイヤー、プロパティ表示、復旧DB、保存、読込の10モジュール。明示的な引数で編集状態や操作を受け取る。
+- `scripts/inline-editor-scripts.mjs`: モジュール一覧・順序を検証し単独HTMLへ埋め込む。欠落・重複・順序不一致はエラー。
+- `src/meeting-tools.mjs`: PDF背景処理、html2canvasによるページ合成、ベクターPDF・PptxGenJSによる出力、HTML取込、ZIP等の公開API。
 - `src/pdf-background.mjs`: PDF.jsの取込と再描画、1文書の解析キャッシュ、キャンセル可能な直列描画キュー。
 - `src/pdf-render-plan.mjs`: ページの配置・表示領域・倍率から描画範囲と解像度を計算。最大8192px/辺・約840万画素に制限。
 - `scripts/build.mjs`: esbuildでライブラリとPDF標準フォント/CMap/画像デコーダをまとめ、単独ファイルの`dist/index.html`を生成。第三者ライセンス表示も生成。
 - `tests/fixtures/v0.6.html`: SHA256で照合する旧原本。
 - `tests/e2e`: Chromiumで既存編集操作と会議資料の入出力を検証。サーバーはdistを提供し、file://起動も検証する。
 - `.github/workflows/ci.yml`: 基本テスト、Chromium E2E、旧原本の不具合再現。テスト結果と配布版をartifactとして保持。
-- `.github/workflows/pages.yml`: mainからビルドしたdistを公開。
+- CI成功後の配布はGitHub Releasesで管理。GitHub Pagesへの自動公開は行わない。
 
 ## ビルドと配布
 

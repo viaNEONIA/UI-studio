@@ -1,6 +1,6 @@
 # ブランチ情報
 
-確認日：2026年11月23日（日本時間）
+確認日：2026年12月9日（日本時間）
 
 これは確認時点の一覧です。最新の状態は[ブランチ一覧](https://github.com/viaNEONIA/UI-studio/branches)と[オープンPR](https://github.com/viaNEONIA/UI-studio/pulls)を参照してください。
 
@@ -8,8 +8,8 @@
 
 | 対象 | 確認時点の状態 |
 | --- | --- |
-| `main` | `8916cef5b007f8ff8747ae4be97bef01b497a865`。PR #45まで統合済み |
-| `latest-dev` | 確認時点でmainと同じ `8916cef` を指す配布用タグ。ブランチではない |
+| `main` | `582e0434d7dcff15891ba116e974cf6a7a384627`。PR #70まで統合済み |
+| `latest-dev` | 配布用タグ。現在のSHAはReleaseで確認する（mainと常に同一とは限らない） |
 | `feat/html-slide-annotations` | [PR #44](https://github.com/viaNEONIA/UI-studio/pull/44)でmainへ統合済み |
 | `feat/compact-toolbar-callout-centers` | 右上メニュー集約・文字枠の四隅リサイズ・円の中心表示とスナップ。[PR #45](https://github.com/viaNEONIA/UI-studio/pull/45)でmainへ統合済み |
 
@@ -44,6 +44,9 @@
 | [`fix/v06-audit-playwright`](https://github.com/viaNEONIA/UI-studio/tree/fix/v06-audit-playwright) | [`d0a14e2`](https://github.com/viaNEONIA/UI-studio/commit/d0a14e2853a64367af9810a2c3ebfe7481b21420) | mainへ統合済み（未統合コミット0件） |
 
 ## 最近統合したPR
+
+- [#70](https://github.com/viaNEONIA/UI-studio/pull/70)：編集モジュールのビルド管理。リファクタリング6工程完了（2026年12月9日、PR CI合格）。
+- #59〜#69：CSS、設定、作図補助、選択、プロパティ・レイヤー、保存・復元の段階的分離。
 
 - [#45](https://github.com/viaNEONIA/UI-studio/pull/45)：`feat/compact-toolbar-callout-centers` → main。先端`a8c4b9b`、マージ`8916cef`（2026年11月22日）。
 - [#44](https://github.com/viaNEONIA/UI-studio/pull/44)：HTMLスライド取込・注釈編集・AI指示JSONをmainへ統合。マージ`3d10649`。
