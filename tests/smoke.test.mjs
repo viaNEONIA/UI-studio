@@ -96,3 +96,18 @@ test('drawing overlays load before editor use and hide crosshair in view-only mo
  api.renderCursorCrosshair({...ctx,viewOnly:false},[50,50]);assert.equal(added,1);
  assert.equal(removed,2);assert.match(svg.innerHTML,/stroke-width="0.5"/);
 });
+
+test('guide module loads before editor and clips guides to page boundaries',()=>{
+ const source=readFileSync(new URL('../src/editor/guidelines.js',import.meta.url),'utf8');
+ const window={};new Script(source).runInNewContext({window});
+ const {clippedGuide,renderGuidelines}=window.KaigiNoteGuidelines;
+ assert.equal(typeof renderGuidelines,'function');
+ const link='<script src="src/editor/guidelines.js"></script>';
+ assert.equal(html.split(link).length,2);
+ assert.ok(html.indexOf(link)<html.indexOf('window.KaigiNoteGuidelines.clippedGuide('));
+ const page={width:100,height:80};
+ assert.deepEqual(Array.from(clippedGuide({x:30,y:20,dx:1,dy:0},page)),[0,20,100,20]);
+ assert.deepEqual(Array.from(clippedGuide({x:30,y:20,dx:0,dy:1},page)),[30,0,30,80]);
+ assert.deepEqual(Array.from(clippedGuide({x:-20,y:20,dx:50,dy:0,segment:true},page)),[0,20,30,20]);
+ assert.equal(clippedGuide({x:0,y:90,dx:1,dy:0},page),null);
+});
