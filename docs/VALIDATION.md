@@ -1,6 +1,6 @@
 # 実装済み対策の検証記録
 
-更新日：2026年12月8日（日本時間）
+更新日：2026年12月9日（日本時間）
 
 ## PR #42
 
@@ -17,8 +17,10 @@
 
 ## 残る検証
 
-06 日本語フォント互換性（編集・保存・再表示・印刷）は未評価。23 未収録文字は優先改善する。その他未評価項目09〜16、18、29は[開発評価・対応方針](DEVELOPMENT_POLICY.md)に従う。Acrobat関連の過去経緯は[Issue #41](https://github.com/viaNEONIA/UI-studio/issues/41)参照。
+06 日本語フォント互換性（編集・保存・再表示・印刷）は未評価。23 未収録文字の記号対策は実装済み、実機評価は未実施。その他未評価項目09〜16、18、29は[開発評価・対応方針](DEVELOPMENT_POLICY.md)に従う。Acrobat関連の過去経緯は[Issue #41](https://github.com/viaNEONIA/UI-studio/issues/41)参照。
 
 ## 自動検証
 
 PR #54の[CI](https://github.com/viaNEONIA/UI-studio/actions/runs/48073922811)は成功。実機報告と自動検証を区別する。
+
+PR #71の[CI](https://github.com/viaNEONIA/UI-studio/actions/runs/48260378443)は成功。実機試験の手順と正式版判定は[RELEASE_VALIDATION.md](RELEASE_VALIDATION.md)を参照。
