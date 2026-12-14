@@ -66,3 +66,26 @@ test('midpoint-start line keeps the chosen center and restarts reference selecti
 test('finite-guide midpoint candidates handle reversed and diagonal segments and exclude infinite guides',()=>{
  const project={width:500,height:400},gs=[{id:'a',x:300,y:200,dx:-200,dy:0,segment:true},{id:'b',x:100,y:100,dx:200,dy:200,segment:true},{id:'old',x:0,y:50,dx:1,dy:0}];const ctx=vm.createContext({project,screen:()=>({guidelines:gs}),Math,Number});for(const name of ['midpoint','insideCanvas','satisfiesAngleConstraint','guideMidpoints'])vm.runInContext(fn(name),ctx);assert.deepEqual(Array.from(ctx.guideMidpoints(),a=>[a.id,...a.point]),[['a',200,200],['b',200,200]]);assert.equal(ctx.guideMidpoints({axis:1,value:210}).length,0);
 });
+
+// A line has no rectangular fill, regardless of legacy values or appearance presets.
+test('all line types always have a transparent bounding box without changing stroke or other object fills',()=>{
+ const ctx=editorContext();
+ for(const name of ['style'])vm.runInContext(fn(name),ctx);
+ ctx.backgroundColor=e=>e.bg;
+ for(const type of ['line','arrow','polyline','curve']){
+  const e=ctx.makeObject(type);
+  assert.match(ctx.style(e),/background:transparent!important;$/);
+  Object.assign(e,{bg:'#ffffff',bgTransparent:false,bgTransparency:0,css:'background-color: #ffffff !important',stroke:'#123456',strokeWidth:7});
+  const before=JSON.stringify(e),css=ctx.style(e);
+  assert.match(css,/background:transparent;/);
+  assert.match(css,/background-color: #ffffff !important;.*background:transparent!important;$/);
+  assert.match(css,/overflow:visible;/);
+  assert.equal(JSON.stringify(e),before);
+ }
+ const text=ctx.makeObject('text');text.bg='#abcdef';
+ assert.match(ctx.style(text),/background:#abcdef;/);
+ assert.doesNotMatch(ctx.style(text),/background:transparent!important/);
+ const shape=ctx.makeObject('box');
+ assert.match(ctx.style(shape),/background:transparent;/);
+ assert.doesNotMatch(ctx.style(shape),/background:transparent!important/);
+});
