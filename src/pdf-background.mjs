@@ -1,6 +1,8 @@
 import * as pdfjs from 'pdfjs-dist/build/pdf.mjs';
 import workerSource from 'pdf-worker-code';
 import assets from 'pdf-assets';
+import {decodePDFSource} from './pdf-binary.mjs';
+import {assertPDFFileSize,assertPDFPageCount,createPDFPreviewBudget} from './pdf-import-limits.mjs';
 export {planPDFRegion} from './pdf-render-plan.mjs';
 // Classic Blob workers work from standalone file:// pages in Chromium, unlike
 // module workers with opaque origins. The fallback module exports the handler.
@@ -27,13 +29,13 @@ async function openPDF(data){
  return {document:Promise.race([task.promise,passwordError]),task:{async destroy(){try{await task.destroy()}finally{native?.worker.destroy();native?.port.terminate()}}}};
 }
 function encode(bytes){const pieces=[];for(let i=0;i<bytes.length;i+=32768)pieces.push(String.fromCharCode(...bytes.subarray(i,i+32768)));return btoa(pieces.join(''))}
-export async function readPDF(file,onProgress){
- if(file.size>50*1024*1024)throw Error('PDFは50MB以内にしてください');
+export async function readPDF(file,onProgress,{replace=false}={}){
+ assertPDFFileSize(file.size);
  const bytes=new Uint8Array(await file.arrayBuffer()),source=encode(bytes),opened=await openPDF(bytes);let pdf;
- try {pdf=await opened.document;if(pdf.numPages>50)throw Error('PDFは50ページ以内にしてください');const pages=[];
+ try {pdf=await opened.document;assertPDFPageCount(pdf.numPages,replace);const pages=[],budget=createPDFPreviewBudget();
  for(let i=1;i<=pdf.numPages;i++){
   onProgress?.(i,pdf.numPages);const page=await pdf.getPage(i),initial=page.getViewport({scale:1}),scale=Math.min(2,2400/Math.max(initial.width,initial.height)),view=page.getViewport({scale}),canvas=document.createElement('canvas');
-  try{canvas.width=Math.ceil(view.width);canvas.height=Math.ceil(view.height);await page.render({canvasContext:canvas.getContext('2d'),viewport:view}).promise;pages.push({src:canvas.toDataURL('image/png'),width:canvas.width,height:canvas.height,pageNumber:i,pageWidth:initial.width,pageHeight:initial.height})}finally{page.cleanup();canvas.width=canvas.height=0}
+  try{canvas.width=Math.ceil(view.width);canvas.height=Math.ceil(view.height);await page.render({canvasContext:canvas.getContext('2d'),viewport:view}).promise;const src=canvas.toDataURL('image/png');budget.add(src);pages.push({src,width:canvas.width,height:canvas.height,pageNumber:i,pageWidth:initial.width,pageHeight:initial.height})}finally{page.cleanup();canvas.width=canvas.height=0}
  }
  return {pages,source};
  }finally{await opened.task.destroy()}
@@ -46,7 +48,7 @@ async function closePDF(){if(cached){const old=cached;cached=null;await old.task
 export function releasePDF(){return serialize(closePDF)}
 export function renderPDFRegion(source,pageNumber,plan,canvas,signal){return serialize(async()=>{
  if(signal?.aborted)return false;
- if(cached?.source!==source){await closePDF();if(signal?.aborted)return false;const opened=await openPDF(Uint8Array.from(atob(source),c=>c.charCodeAt(0)));cached={source,...opened,pages:new Map()}}
+ if(cached?.source!==source){await closePDF();if(signal?.aborted)return false;const opened=await openPDF(decodePDFSource(source));cached={source,...opened,pages:new Map()}}
  let page,renderTask;
  try{
   const pdf=await cached.document;if(signal?.aborted)return false;page=cached.pages.get(pageNumber)||await pdf.getPage(pageNumber);cached.pages.delete(pageNumber);cached.pages.set(pageNumber,page);while(cached.pages.size>2){const [number,old]=cached.pages.entries().next().value;cached.pages.delete(number);old.cleanup()}if(signal?.aborted)return false;
