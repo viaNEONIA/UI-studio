@@ -20,8 +20,9 @@ function setupMarqueeSelection({$,document,window,getState,screen,drawingPoint,c
   const [x,y]=drawingPoint(ev),[a,b]=g.start,dragged=Math.hypot(ev.clientX-g.client[0],ev.clientY-g.client[1])>=3;
   if(!g.extend)multi.clear();clearNavigationHighlight();
   if(dragged){const left=Math.min(x,a),right=Math.max(x,a),top=Math.min(y,b),bottom=Math.max(y,b);
-   const rect=device.getBoundingClientRect(),z=g.zoom,inside=e=>{const node=[...device.children].find(n=>n.dataset.id===e.id);if(!node)return false;const parts=e.callout?[...node.querySelectorAll(".callout-text-hit,.callout-line-hit")]:[node];return parts.every(part=>{const r=part.getBoundingClientRect();return r.left>=rect.left+(left+2)*z-.5&&r.right<=rect.left+(right+2)*z+.5&&r.top>=rect.top+(top+2)*z-.5&&r.bottom<=rect.top+(bottom+2)*z+.5})};
-   const matches=screen().elements.filter(e=>!e.locked&&inside(e));for(const e of matches){multi.add(e.id);if(e.group)for(const m of screen().elements)if(m.group===e.group&&!m.locked)multi.add(m.id)}
+   const nodes=new Map([...device.children].filter(n=>n.classList.contains('element')).map(n=>[n.dataset.id,n])),rect=device.getBoundingClientRect(),z=g.zoom,inside=e=>{const node=nodes.get(e.id);if(!node)return false;const parts=e.callout?[...node.querySelectorAll(".callout-text-hit,.callout-line-hit")]:[node];return parts.every(part=>{const r=part.getBoundingClientRect();return r.left>=rect.left+(left+2)*z-.5&&r.right<=rect.left+(right+2)*z+.5&&r.top>=rect.top+(top+2)*z-.5&&r.bottom<=rect.top+(bottom+2)*z+.5})};
+   const elements=screen().elements,groups=new Map(),expanded=new Set();for(const e of elements)if(e.group&&!e.locked){if(!groups.has(e.group))groups.set(e.group,[]);groups.get(e.group).push(e.id)}
+   const matches=elements.filter(e=>!e.locked&&inside(e));for(const e of matches){multi.add(e.id);if(e.group&&!expanded.has(e.group)){expanded.add(e.group);for(const id of groups.get(e.group)||[])multi.add(id)}}
   }
   setSelected([...multi].at(-1)||null);render();if(dragged)tell(multi.size+' 個のオブジェクトを選択');
  });
