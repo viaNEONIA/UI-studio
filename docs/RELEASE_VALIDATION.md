@@ -62,3 +62,14 @@ Linux CIでは試験専用プロファイルで独立したChromiumを起動し�
 `tests/history-storage.test.mjs` で共有する大容量文字列の重複算入防止・履歴80件・容量超過時の古い履歴削除・復元独立性を検証する。`tests/e2e/large-history.spec.mjs` で26 MiBの合成PDF（Base64が旧32Mi文字制限を超える）を取り込み、20回の文字編集と20回のUndo/Redoで注釈と元PDFバイト列を確認する。
 
 実行：`npm run test:e2e -- --grep "large PDF retains twenty"`。CDPでガベージコレクション後のJSヒープ・DOMノード・文書数を採取し、`history-memory-metrics.json` をCIアーティファクトに保存する。計測値は比較用であり、OS全体の使用メモリや2時間使用の合格を保証しない。Windows実機の長時間試験は別途行う。
+
+## 大容量PDFの連続動作試験
+
+`tests/e2e/pdf-endurance.spec.mjs` は単独HTMLを起動し、A1横2ページの26 MiB合成PDF（ベクター格子と容量調整用コメント）・合計500注記を使う。両ページの文字編集・Undo/Redo・拡大・パン・全体表示・ページ切替・自動復旧保存を反復する。すべての未編集注記、背景データ、元PDF SHA-256、復旧レコードのSHA-256と再起動後の出力を照合する。ページ例外・異常終了・HTTP通信は不合格とする。
+
+- 通常CI：2サイクル（各サイクル2ページ）。長時間試験の代用ではない。
+- 手動CI：GitHub Actionsの **PDF endurance** から10・30・120分を選択する。長時間実行はActionsの利用時間を消費するため自動起動しない。長時間の操作トレースによるディスク消費を避けるため手動CIではトレースを無効にする。
+- ローカル：`KAIGI_ENDURANCE_MINUTES=10 npm run test:e2e -- --workers=1 --trace off --grep "A1 PDF endurance"`（Windows PowerShellでは先に `$env:KAIGI_ENDURANCE_MINUTES='10'`）。
+- 証跡：`endurance-metrics.json` に実時間・サイクル数・GC後のJSヒープ・DOMノード・累積レイアウト時間等を記録する。途中の測定もファイルに順次保存し、失敗時もアーティファクトを確認できる。ヒープはChromiumの測定値であり、OS全体のメモリ使用量ではない。
+
+実データの複雑な図面、Windows上での2時間連続操作、強制終了の再現は個別の実機試験として引き続き判定する。合成PDFは容量とベクター描画の負荷を再現するが、スキャン画像の複雑さを再現しない。
