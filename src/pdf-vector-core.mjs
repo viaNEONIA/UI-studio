@@ -1,3 +1,4 @@
+import {decodePDFSource} from './pdf-binary.mjs';
 import {substituteProject,substituteText} from './pdf-text-fallback.mjs';
 import {annotationParts,annotationTransform,annotationBounds,addEditableAnnotation} from './pdf-editable.mjs';
 import {flattenSourceForms,preserveAnnotations,inversePageRotation} from './pdf-annotations.mjs';
@@ -28,7 +29,7 @@ export async function composeVectorPDF(project,prepared,{fontBytes,paperMM,onPro
  const images=new Map(),imageFor=src=>{if(!images.has(src))images.set(src,embedImage(doc,src));return images.get(src)};
  const embedded=new Map();let flattenedForms=0,backgroundFallbacks=0,preservedAnnotations=0,omittedLinks=0;
  for(const sourceId of new Set(project.screens.filter(s=>s.background?.visible&&s.background.pdf).map(s=>s.background.pdf.sourceId))){
-  const source=project.pdfSources?.[sourceId];if(!source)throw Error('元PDFがありません');const input=await PDFDocument.load(Uint8Array.from(atob(source),c=>c.charCodeAt(0)),{updateMetadata:false});
+  const source=project.pdfSources?.[sourceId];if(!source)throw Error('元PDFがありません');const input=await PDFDocument.load(decodePDFSource(source),{updateMetadata:false});
   const indexes=[...new Set(project.screens.filter(s=>s.background?.visible&&s.background.pdf?.sourceId===sourceId).map(s=>s.background.pdf.pageNumber-1))],pages=indexes.map(i=>{if(i<0||i>=input.getPageCount())throw Error('元PDFのページ番号が正しくありません');return input.getPage(i)});
   const flattened=await flattenSourceForms(input,pages,{fontBytes:sourceFontBytes,fontkit:alignedFontkit});flattenedForms+=flattened.fields;
   for(const p of pages)p.node.delete(PDFName.of('Annots'));

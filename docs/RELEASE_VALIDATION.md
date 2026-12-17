@@ -48,3 +48,11 @@ CIでは単体・Chromium E2E・旧版回帰・配布物生成を検証する。
 Linux CIでは試験専用プロファイルで独立したChromiumを起動し、単独HTMLで注記を編集、IndexedDBの最新レコードと保存完了表示を確認してから、試験専用プロセスグループのみをSIGKILLで終了する。通常のページ終了処理を行わず、同じプロファイルで再起動・復元し、全JSONを照合する。
 
 実行：`npm run test:e2e -- --grep "pending manual file save|real browser SIGKILL"`。保存完了前の変更は復元保証外。Windowsでのタスク終了、電源断、容量超過、大容量の実務資料に対する復旧は別途実機試験する。
+
+## PDF容量・ページ数の境界試験
+
+`tests/pdf-import-limits.test.mjs` で生ファイル50 MiB、50ページ、元PDFのBase64合計100 MiB、変換中プレビュー80 MiBの判定と、共有元PDFを残す場合・差し替えで不要になる場合を検証する。
+
+`tests/e2e/pdf-import-limits.spec.mjs` では50ページ/51ページ、複数ページによる背景差し替え拒否、実サイズ50 MiBの有効な合成PDFと50 MiB+1バイトの超過、既存50 MiB＋追加26 MiBによる合計超過を試す。元PDFのバイト列および拒否前後のノートJSONをSHA-256で照合する。大容量ファイルは合成データで、実務資料は使用しない。
+
+実行：`npm run test:e2e -- --grep "PDF page-count boundary|50 MiB PDF boundary"`。プレビューは各ページの変換ごとに累計を確認し、80 MiBを超えた時点で中断する（最終候補・プロジェクト全体の従来の判定も維持）。実際の160 MiBプロジェクト近辺、複雑なスキャン図面の連続変換、Windows実機のメモリ・速度は別途検証する。
