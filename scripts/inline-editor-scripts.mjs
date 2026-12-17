@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 
 // Ordered classic scripts: source HTML loads them directly; distribution embeds them.
-export const editorScripts=Object.freeze(['settings-ui','marquee-selection','rotation-ui','drawing-overlays','guidelines','layer-ui','property-ui','recovery-storage','note-save','note-load']);
+export const editorScripts=Object.freeze(['settings-ui','marquee-selection','rotation-ui','drawing-overlays','guidelines','layer-ui','property-ui','recovery-storage','note-save','note-load','history-storage']);
 
 export async function inlineEditorScripts(source){
  const paths=editorScripts.map(name=>'src/editor/'+name+'.js');
