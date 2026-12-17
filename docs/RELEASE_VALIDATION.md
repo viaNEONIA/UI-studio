@@ -56,3 +56,9 @@ Linux CIでは試験専用プロファイルで独立したChromiumを起動し�
 `tests/e2e/pdf-import-limits.spec.mjs` では50ページ/51ページ、複数ページによる背景差し替え拒否、実サイズ50 MiBの有効な合成PDFと50 MiB+1バイトの超過、既存50 MiB＋追加26 MiBによる合計超過を試す。元PDFのバイト列および拒否前後のノートJSONをSHA-256で照合する。大容量ファイルは合成データで、実務資料は使用しない。
 
 実行：`npm run test:e2e -- --grep "PDF page-count boundary|50 MiB PDF boundary"`。プレビューは各ページの変換ごとに累計を確認し、80 MiBを超えた時点で中断する（最終候補・プロジェクト全体の従来の判定も維持）。実際の160 MiBプロジェクト近辺、複雑なスキャン図面の連続変換、Windows実機のメモリ・速度は別途検証する。
+
+## 履歴のメモリ負荷回帰
+
+`tests/history-storage.test.mjs` で共有する大容量文字列の重複算入防止・履歴80件・容量超過時の古い履歴削除・復元独立性を検証する。`tests/e2e/large-history.spec.mjs` で26 MiBの合成PDF（Base64が旧32Mi文字制限を超える）を取り込み、20回の文字編集と20回のUndo/Redoで注釈と元PDFバイト列を確認する。
+
+実行：`npm run test:e2e -- --grep "large PDF retains twenty"`。CDPでガベージコレクション後のJSヒープ・DOMノード・文書数を採取し、`history-memory-metrics.json` をCIアーティファクトに保存する。計測値は比較用であり、OS全体の使用メモリや2時間使用の合格を保証しない。Windows実機の長時間試験は別途行う。
