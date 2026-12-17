@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {PDFDocument} from 'pdf-lib';
-import {readFile,writeFile,rm} from 'node:fs/promises';
+import {readFile,writeFile,rm,mkdir,copyFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
 import {resolve} from 'node:path';
@@ -136,6 +136,13 @@ test('A1 PDF endurance: edits, page changes, zoom, history and recovery remain c
   expect(sha(JSON.stringify(await saved(page)))).toBe(digest);
   expect(report.pageErrors).toEqual([]);expect(report.networkRequests).toEqual([]);
   await record('restored');report.completed=true;
+  if(process.env.KAIGI_BUILD_VALIDATION_KIT==='1'){
+   if(minutes)throw Error('Validation kit requires the normal two-cycle smoke test');
+   const out=resolve('validation-input');await mkdir(out,{recursive:true});
+   await copyFile(path,resolve(out,'test-a1.pdf'));
+   await copyFile(jsonPath,resolve(out,'test-note.json'));
+   await writeFile(resolve(out,'endurance-metrics.json'),JSON.stringify(report,null,2)+'\n');
+  }
  }finally{
   await writeFile(metricsPath,JSON.stringify(report,null,2)+'\n');
   await info.attach('endurance-metrics',{path:metricsPath,contentType:'application/json'});
