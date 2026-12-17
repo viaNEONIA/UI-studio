@@ -37,5 +37,17 @@ test('notice collection preserves license texts and rejects missing licenses',as
 test('standalone HTML embeds notices as inert escaped text',()=>{
  const html=embedThirdPartyNotices('<html><body></body></html>','A & B <script>danger</script>');
  assert.match(html,/<template id="thirdPartyNotices"><pre>A &amp; B &lt;script&gt;danger&lt;\/script&gt;<\/pre><\/template>/);
- assert.throws(()=>embedThirdPartyNotices('<html>','text'),/Expected one HTML ending/);
+ assert.throws(()=>embedThirdPartyNotices('<html>','text'),/Expected final HTML ending/);
+});
+
+test('notice insertion targets the outer document, not exported HTML strings',()=>{
+ const html='<html><body><script>const saved=\`<html><body></body></html>\`;</script></body>\n</html>\n';
+ const result=embedThirdPartyNotices(html,'license');
+ assert.ok(result.includes('<script>const saved=\`<html><body></body></html>\`;</script>'));
+ assert.ok(result.endsWith('<template id="thirdPartyNotices"><pre>license</pre></template></body>\n</html>\n'));
+});
+test('actual installed fontkit notices include upstream text and bundled attributions',async()=>{
+ const meta={outputs:{bundle:{inputs:{'node_modules/@pdf-lib/fontkit/dist/fontkit.es.js':{bytesInOutput:1}}}}};
+ const text=await collectThirdPartyNotices([meta]);
+ for(const marker of ['Original upstream MIT text','Devon Govett','Joyent','Niklas von Hertzen','Google Inc.','Pre-bundled dependency inventory requires separate manual review'])assert.ok(text.includes(marker),marker);
 });
