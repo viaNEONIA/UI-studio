@@ -19,10 +19,14 @@ jobs:
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e -- --max-failures=5
+        env:
+          KAIGI_BUILD_VALIDATION_KIT: '1'
       - name: Reproduce original v0.6 regressions
         run: BASELINE=1 npm run test:e2e -- --grep "group at edge|invalid import|export escapes"
       - name: Package release assets
         run: node scripts/package-release.mjs
+      - name: Package tested Windows validation kit
+        run: node scripts/package-validation-kit.mjs
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -44,6 +48,13 @@ jobs:
         with:
           name: kaigi-note-release
           path: release/
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v6
+        if: success()
+        with:
+          name: kaigi-note-validation-kit
+          path: validation-output/kaigi-note-validation-kit.zip
           retention-days: 14
 
   publish:
