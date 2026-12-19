@@ -23,7 +23,7 @@ test('settings dialog and toolbar use existing controls',async({page})=>{
  await expect(page.locator('#primaryToolbar #modeLabel')).toBeVisible();
  await page.locator('#quickSettingsPanel').click();
  await expect(page.locator('#screenSettingsDialog')).toBeVisible();
- for(const id of ['preset','canvasW','canvasH','applySize','fitZoom','importDocument','replaceBackground','bgVisible','bgLocked','bgOpacity','crosshairCursor','gridOn','gridSize','zoom','autoLayoutOn','pdfExportMode','pdfAuthor','importHTML','htmlSource','exportHTMLSource']){
+ for(const id of ['preset','canvasW','canvasH','applySize','fitZoom','importDocument','replaceBackground','bgVisible','bgLocked','bgOpacity','crosshairCursor','gridOn','gridSize','zoom','autoLayoutOn','pdfExportMode','pdfAuthor']){
   await expect(page.locator('#screenSettingsDialog #'+id)).toBeVisible();
  }
  await expect(page.locator('#screenSettings > summary')).toBeHidden();
@@ -79,7 +79,7 @@ test('Full HD: settings sections are reachable and keyboard shortcuts do not lea
  const button=page.locator('#quickSettingsPanel'),dialog=page.locator('#screenSettingsDialog');
  await button.click();
  await expect(dialog).toBeVisible();
- for(const id of ['pdfExportOptions','objectDefaults','circleCenterSettings','htmlSlidePanel']){
+ for(const id of ['pdfExportOptions','objectDefaults','circleCenterSettings']){
   const section=dialog.locator('#'+id),summary=section.locator(':scope > summary');
   await expect(summary).toBeVisible();
   const wasOpen=await section.evaluate(n=>n.open);

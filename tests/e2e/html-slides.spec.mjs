@@ -1,57 +1,47 @@
-import {settingsControl} from './editor-panels.mjs';
-import {clickToolbar} from './editor-panels.mjs';
 import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
-import {expandEditorPanels,placePendingObject} from './editor-panels.mjs';
-const html='<!doctype html><html><head><style>.slide{display:none;background:rgb(255,220,220)}#two{background:rgb(220,220,255)}button{position:absolute;left:100px;top:80px;width:120px;height:50px}</style></head><body><nav style="position:fixed;inset:0;background:#000;z-index:999">Outside navigation</nav><section class="slide" id="one"><h1>First</h1><button id="save">保存</button></section><section class="slide" id="two"><h1>Second</h1><p id="message">確認事項</p></section></body></html>';
+import {createCanvas} from '@napi-rs/canvas';
+import {PDFDocument} from 'pdf-lib';
+import {expandEditorPanels,clickToolbar,settingsControl,selectToolbar} from './editor-panels.mjs';
+
+// Model the stored output of the retired importer, not a new import.
+const html='<!doctype html><script>localStorage.setItem("legacy-html-executed","yes")</script><img src="https://example.invalid/legacy.png"><section id="one">確認事項</section>';
+function legacyNote(){
+ const canvas=createCanvas(640,360),ctx=canvas.getContext('2d');ctx.fillStyle='#f0c0a0';ctx.fillRect(0,0,640,360);
+ const src=canvas.toDataURL('image/png'),sourceId='old-source';
+ const background=i=>({name:'slides.html',src,x:0,y:0,w:640,h:360,opacity:1,visible:true,locked:true,html:{sourceId,slideIndex:i,selector:'#one',width:640,height:360,targets:[{selector:'#one',elementId:'one',textHint:'確認事項',bounds:{x:0,y:0,width:120,height:60}}]}});
+ const annotation={id:'note1',type:'text',name:'確認',x:40,y:40,w:180,h:50,font:20,radius:0,text:'修正事項',bg:'transparent',color:'#172235',pdfComment:'既存コメント',aiInstruction:{text:'配置変更',action:'move',sourceId,slideIndex:0,targetSelector:'#one'}};
+ return {version:1,width:640,height:360,htmlSources:{[sourceId]:{name:'slides.html',html,sourceHash:createHash('sha256').update(html).digest('hex'),viewport:{width:640,height:360}}},screens:[{id:'s1',name:'旧ページ1',canvasWidth:640,canvasHeight:360,background:background(0),elements:[annotation]},{id:'s2',name:'旧ページ2',canvasWidth:640,canvasHeight:360,background:background(1),elements:[]}]};
+}
 async function saved(page){const event=page.waitForEvent('download');await clickToolbar(page.locator('#saveJson'));return JSON.parse(await readFile(await(await event).path(),'utf8'))}
 async function load(page,note){await page.locator('#file').setInputFiles({name:'note.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(note))})}
-async function importHTML(page,contents=html,selector=''){await page.locator('#htmlFile').setInputFiles({name:'slides.html',mimeType:'text/html',buffer:Buffer.from(contents)});await page.locator('#htmlSizeMode').selectOption('manual');await page.locator('#htmlWidth').fill('640');await page.locator('#htmlHeight').fill('360');await page.locator('#htmlSelector').fill(selector);await page.locator('#htmlImportConfirm').click();await expect(page.locator('body')).not.toHaveClass(/busy/);}
-async function downloaded(page,id){const event=page.waitForEvent('download');await clickToolbar(page.locator(id));return readFile(await(await event).path(),'utf8')}
+async function exported(page,id){const event=page.waitForEvent('download');await clickToolbar(page.locator(id));return readFile(await(await event).path())}
 test.beforeEach(async({page})=>{await page.goto('/');await expandEditorPanels(page)});
-test('imports static backgrounds, removes AI controls and preserves legacy instruction data in JSON/ZIP',async({page},testInfo)=>{
- await importHTML(page);await expect(page.locator('#htmlImportDialog')).toBeHidden();let note=await saved(page);expect(note.screens).toHaveLength(2);const [sourceId]=Object.keys(note.htmlSources),source=note.htmlSources[sourceId];expect(source.html).toBe(html);expect(source.sourceHash).toBe(createHash('sha256').update(html).digest('hex'));expect(note.screens[0].background.html.targets.find(t=>t.selector==='#save').bounds).toEqual({x:100,y:80,width:120,height:50});expect(note.screens[1].background.html.targets.some(t=>t.selector==='#message')).toBe(true);expect(note.screens[0].background.src).not.toBe(note.screens[1].background.src);const colors=await page.evaluate(async sources=>{const out=[];for(const src of sources){const img=new Image();img.src=src;await img.decode();const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const ctx=c.getContext('2d');ctx.drawImage(img,0,0);out.push([...ctx.getImageData(Math.round(img.width*.8),Math.round(img.height*.8),1,1).data])}return out},note.screens.map(s=>s.background.src));expect(colors).toEqual([[255,220,220,255],[220,220,255,255]]);
- await page.locator('#addBox').click();await placePendingObject(page);await page.keyboard.press('Escape');await page.locator('#layers .layer:not(.background-layer-nav)').first().click();
- for(const id of ['exportAI','aiInstructionBlock','pAIText','pAIAction','pAITarget','htmlTargetHighlight'])await expect(page.locator('#'+id)).toHaveCount(0);
- expect(await page.evaluate(()=>typeof window.MeetingTools.buildAIInstructions)).toBe('undefined');
- expect(await downloaded(page,'#exportHTMLSource')).toBe(html);
- note=await saved(page);note.screens[0].elements[0].aiInstruction={text:'保存ボタンを右へ20px移動する',action:'move',sourceId,slideIndex:0,targetSelector:'#save'};note.screens[0].elements[0].pdfComment='既存コメント';
- await load(page,note);expect(await saved(page)).toEqual(note);await expect(page.locator('#legacyAIDataNotice')).not.toHaveAttribute('hidden','');await page.locator('#layers .layer:not(.background-layer-nav)').first().click();await expect(page.locator('#aiInstructionBlock')).toHaveCount(0);
- const zipEvent=page.waitForEvent('download');await clickToolbar(page.locator('#backupZip'));const zip=await zipEvent;await page.locator('#file').setInputFiles({name:'backup.zip',mimeType:'application/zip',buffer:await readFile(await zip.path())});expect(await saved(page)).toEqual(note);await page.screenshot({path:testInfo.outputPath('html-slide-legacy-editor.png'),fullPage:true});
-
+test('retired HTML and AI controls and public import API no longer exist',async({page})=>{
+ for(const id of ['htmlSlidePanel','importHTML','htmlFile','htmlImportDialog','htmlSource','exportHTMLSource','exportAI','aiInstructionBlock','pAIText','pAITarget'])await expect(page.locator('#'+id)).toHaveCount(0);
+ expect(await page.evaluate(()=>[typeof window.MeetingTools.importHTMLSlides,typeof window.MeetingTools.buildAIInstructions,typeof window.MeetingTools.verifyHTMLSource])).toEqual(['undefined','undefined','undefined']);
+ await expect(page.locator('#legacyHTMLDataNotice')).toHaveAttribute('hidden','');
 });
-test('active content and all external resources remain inert during import and restored project',async({page})=>{
- const requests=[];await page.route('**/*',route=>{if(!route.request().url().startsWith('http://127.0.0.1:4173')){requests.push(route.request().url());return route.abort()}return route.continue()});const evil='<!doctype html><html><head><meta http-equiv="refresh" content="0;url=https://example.invalid/redirect"><link rel="stylesheet" href="https://example.invalid/style.css"><style>@import url(https://example.invalid/import.css);.slide{background-image:u\\72l(https://example.invalid/css.png)}</style></head><body><section class="slide"><h1>Safe</h1><script>parent.localStorage.setItem("html-executed","yes")</script><img src="https://example.invalid/image.png" onerror="parent.localStorage.setItem(\'html-executed\',\'yes\')"><iframe src="https://example.invalid/frame"></iframe><form action="https://example.invalid/post"><button>Send</button></form><svg><image href="https://example.invalid/svg.png"/></svg></section></body></html>';
- await importHTML(page,evil);await expect(page.locator('#htmlImportDialog')).toBeHidden();expect(await page.evaluate(()=>localStorage.getItem('html-executed'))).toBeNull();expect(requests).toEqual([]);await expect(page.locator('iframe[data-html-import]')).toHaveCount(0);const note=await saved(page);expect(Object.values(note.htmlSources)[0].html).toBe(evil);await load(page,note);expect(await page.evaluate(()=>localStorage.getItem('html-executed'))).toBeNull();expect(requests).toEqual([]);
+test('legacy pages retain background, source and annotations through JSON and ZIP without executing HTML',async({page})=>{
+ const requests=[];page.on('request',r=>{if(r.url().includes('example.invalid'))requests.push(r.url())});
+ const legacy=legacyNote();await load(page,legacy);await expect(page.locator('[data-id="note1"]')).toBeVisible();await expect(page.locator('#legacyHTMLDataNotice')).not.toHaveAttribute('hidden','');
+ let note=await saved(page);expect(note.htmlSources).toEqual(legacy.htmlSources);expect(note.screens.map(s=>s.background)).toEqual(legacy.screens.map(s=>s.background));expect(note.screens[0].elements[0]).toMatchObject(legacy.screens[0].elements[0]);expect(note.screens.map(s=>[s.canvasWidth,s.canvasHeight])).toEqual([[640,360],[640,360]]);
+ await load(page,note);expect(await saved(page)).toEqual(note);
+ const zip=await exported(page,'#backupZip');await page.locator('#file').setInputFiles({name:'backup.zip',mimeType:'application/zip',buffer:zip});expect(await saved(page)).toEqual(note);
+ expect(await page.evaluate(()=>localStorage.getItem('legacy-html-executed'))).toBeNull();expect(requests).toEqual([]);await expect(page.locator('iframe[data-html-import]')).toHaveCount(0);
+ const preview=(await exported(page,'#exportHtml')).toString();expect(preview).toContain('data:image/png;base64,');expect(preview).not.toContain('legacy-html-executed');
 });
-test('invalid selectors, invalid UTF-8 and invalid source metadata leave current note intact',async({page})=>{
- const before=await saved(page);await importHTML(page,html,'[');await expect(page.locator('#htmlImportError')).toContainText('セレクター');await page.locator('#htmlImportCancel').click();expect(await saved(page)).toEqual(before);await importHTML(page,html,'.missing');await expect(page.locator('#htmlImportError')).toContainText('一致');await page.locator('#htmlImportCancel').click();expect(await saved(page)).toEqual(before);
- await page.locator('#htmlFile').setInputFiles({name:'bad.html',mimeType:'text/html',buffer:Buffer.from([0xff,0xff])});await page.locator('#htmlSelector').fill('');await page.locator('#htmlImportConfirm').click();await expect(page.locator('#htmlImportDialog')).toBeVisible();await expect(page.locator('body')).not.toHaveClass(/busy/);await page.locator('#htmlImportCancel').click();expect(await saved(page)).toEqual(before);
- await importHTML(page);const good=await saved(page),bad=structuredClone(good);bad.screens[0].background.html.sourceId='missing';page.once('dialog',d=>d.accept());await load(page,bad);expect(await saved(page)).toEqual(good);
+test('mixed legacy and PDF pages retain source bytes and support normal and editable PDF export',async({page})=>{
+ await load(page,legacyNote());const pdf=await PDFDocument.create();pdf.addPage([300,400]);const bytes=Buffer.from(await pdf.save());
+ await page.locator('#documentFile').setInputFiles({name:'source.pdf',mimeType:'application/pdf',buffer:bytes});await expect(page.locator('#meetingStatus')).toContainText('取り込みました',{timeout:60000});
+ const note=await saved(page);expect(note.screens).toHaveLength(3);expect(note.htmlSources).toEqual(legacyNote().htmlSources);expect(Object.values(note.pdfSources)).toContain(bytes.toString('base64'));
+ const normal=await PDFDocument.load(await exported(page,'#exportPdf'));expect(normal.getPageCount()).toBe(3);
+ await selectToolbar(page.locator('#pdfExportMode'),'editable');const editable=await PDFDocument.load(await exported(page,'#exportPdf'));expect(editable.getPageCount()).toBe(3);expect(editable.getPage(0).node.Annots()?.size()).toBeGreaterThan(0);
+ expect((await saved(page)).htmlSources).toEqual(note.htmlSources);
 });
-test('source hash mismatch blocks original export, viewing blocks edits, background removal prunes source and undo restores',async({page})=>{
- await importHTML(page);const note=await saved(page),id=Object.keys(note.htmlSources)[0];note.htmlSources[id].html+='changed';await load(page,note);await page.locator('#quickSettingsPanel').click();await page.locator('#htmlSlidePanel').evaluate(n=>n.open=true);await page.locator('#exportHTMLSource').click();await expect(page.locator('#htmlStatus')).toBeVisible();await expect(page.locator('body')).not.toHaveClass(/busy/);await expect(page.locator('#htmlStatus')).toContainText('ハッシュ');await page.locator('#closeScreenSettings').click();await page.locator('#viewMode').click();await expect(page.locator('#importHTML')).toBeDisabled();expect(await saved(page)).toEqual(note);await page.locator('#viewMode').click();await settingsControl(page,'#bgRemove').click();let p=await saved(page);expect(p.htmlSources[id]).toBeTruthy();await page.locator('#nextPage').click();await settingsControl(page,'#bgRemove').click();expect((await saved(page)).htmlSources).toBeUndefined();await page.locator('#undo').click();expect((await saved(page)).htmlSources[id].html).toBe(note.htmlSources[id].html);
-});
-test('standalone file import works offline and normal preview output uses the captured background',async({page})=>{
- const {pathToFileURL}=await import('node:url');await page.goto(pathToFileURL(process.cwd()+'/dist/index.html').href);await expandEditorPanels(page);const requests=[];page.on('request',r=>{if(/^https?:/.test(r.url()))requests.push(r.url())});await importHTML(page);await expect(page.locator('#htmlImportDialog')).toBeHidden();const preview=await downloaded(page,'#exportHtml');expect(preview).toContain('data:image/png;base64,');expect(preview).not.toContain('<button id="save">');expect(requests).toEqual([]);await expect(page.locator('iframe[data-html-import]')).toHaveCount(0);
-});
-test('whole document fallback preserves UTF-8 BOM and inline data images; resource limits fail before mutation',async({page})=>{
- const raw='\ufeff<!doctype html><html><body style="background:#eef"><h1 id="title">単一ページ</h1><img id="inline-image" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=" width="80" height="80"></body></html>';await importHTML(page,raw);await expect(page.locator('#htmlImportDialog')).toBeHidden();const p=await saved(page),source=Object.values(p.htmlSources)[0];expect(p.screens).toHaveLength(1);expect(source.html).toBe(raw);expect(source.sourceHash).toBe(createHash('sha256').update(raw).digest('hex'));expect(p.screens[0].background.html.selector).toBe('body');expect(p.screens[0].background.html.targets.some(t=>t.selector==='#inline-image')).toBe(true);expect(await downloaded(page,'#exportHTMLSource')).toBe(raw);
- const errors=await page.evaluate(async()=>{const out=[];for(const [file,options]of [[new File(['x'.repeat(10*1024*1024+1)],'large.html'),{}],[new File(['<p>text</p>'],'size.html'),{width:4097,height:360}],[new File(['<section class="slide"></section>'.repeat(51)],'many.html'),{}]])try{await window.MeetingTools.importHTMLSlides(file,options)}catch(e){out.push(e.message)}return out});expect(errors).toHaveLength(3);expect(errors[0]).toContain('10MB');expect(errors[1]).toContain('4096');expect(errors[2]).toContain('50');expect(await saved(page)).toEqual(p);await expect(page.locator('iframe[data-html-import]')).toHaveCount(0);
-});
-
-test('auto detects full HD body and captures the right and bottom edges',async({page})=>{
- const html='<!doctype html><html><head><style>html,body{width:1920px;height:1080px;margin:0;background:white}#edge{position:absolute;left:1900px;top:1060px;width:20px;height:20px;background:rgb(255,0,0)}</style></head><body><div id="edge"></div></body></html>';
- await page.locator('#htmlFile').setInputFiles({name:'fhd.html',mimeType:'text/html',buffer:Buffer.from(html)});
- await expect(page.locator('#htmlSizeMode')).toHaveValue('auto');await page.locator('#htmlImportConfirm').click();await expect(page.locator('#htmlImportDialog')).toBeHidden();await expect(page.locator('body')).not.toHaveClass(/busy/);
- const note=await saved(page),sc=note.screens[0];expect([sc.canvasWidth,sc.canvasHeight,sc.background.w,sc.background.h]).toEqual([1920,1080,1920,1080]);expect(sc.background.html.targets.find(t=>t.elementId==='edge').bounds).toEqual({x:1900,y:1060,width:20,height:20});
- const pixel=await page.evaluate(async src=>{const img=new Image();img.src=src;await img.decode();const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const ctx=c.getContext('2d');ctx.drawImage(img,0,0);return [...ctx.getImageData(img.width-8,img.height-8,1,1).data]},sc.background.src);expect(pixel).toEqual([255,0,0,255]);
-});
-test('auto detects different fixed slide dimensions and preserves old page sizes',async({page})=>{
- const html='<style>.slide{display:none}#wide{width:1920px;height:1080px}#tall{width:720px;height:1280px}</style><section class="slide" id="wide"><b>Wide</b></section><section class="slide" id="tall"><b>Tall</b></section>';
- await page.locator('#htmlFile').setInputFiles({name:'mixed.html',mimeType:'text/html',buffer:Buffer.from(html)});await page.locator('#htmlSizeMode').selectOption('auto');await page.locator('#htmlImportConfirm').click();await expect(page.locator('#htmlImportDialog')).toBeHidden();await expect(page.locator('body')).not.toHaveClass(/busy/);
- const note=await saved(page);expect(note.screens.map(s=>[s.canvasWidth,s.canvasHeight,s.background.html.width,s.background.html.height])).toEqual([[1920,1080,1920,1080],[720,1280,720,1280]]);
- await page.locator('#htmlFile').setInputFiles({name:'small.html',mimeType:'text/html',buffer:Buffer.from('<style>body{width:800px;height:600px}</style><p>Third</p>')});await page.locator('#htmlImportConfirm').click();await expect(page.locator('#htmlImportDialog')).toBeHidden();await expect(page.locator('body')).not.toHaveClass(/busy/);
- expect((await saved(page)).screens.map(s=>[s.canvasWidth,s.canvasHeight])).toEqual([[1920,1080],[720,1280],[800,600]]);
+test('source references are validated; intentional background removal is undoable',async({page})=>{
+ const legacy=legacyNote();await load(page,legacy);const note=await saved(page),bad=structuredClone(note);bad.screens[0].background.html.sourceId='missing';page.once('dialog',d=>d.accept());await load(page,bad);expect(await saved(page)).toEqual(note);
+ await settingsControl(page,'#bgRemove').click();expect((await saved(page)).htmlSources).toEqual(note.htmlSources);
+ await page.locator('#nextPage').click();await settingsControl(page,'#bgRemove').click();expect((await saved(page)).htmlSources).toBeUndefined();await page.locator('#undo').click();expect((await saved(page)).htmlSources).toEqual(note.htmlSources);
 });
