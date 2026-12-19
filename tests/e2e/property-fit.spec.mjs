@@ -42,7 +42,8 @@ test('legacy preset anchors round trip but are never applied to PDF annotation g
  expect(await settings(page)).toEqual(config);
  await page.locator('#addBox').click();await placePendingObject(page);
  const before=(await saved(page)).screens[0].elements[0];
- expect([before.w,before.h,before.bg]).toEqual([150,90,'#ff0000']);
+ // Placement converts between viewport and canvas coordinates; tolerate floating-point noise only here.
+ expect(before.w).toBeCloseTo(150,8);expect(before.h).toBeCloseTo(90,8);expect(before.bg).toBe('#ff0000');
  expect(before.anchorX??'left').toBe('left');expect(before.anchorY??'top').toBe('top');
  await settingsControl(page,'#preset').selectOption('768,1024');
  expect((await saved(page)).screens[0].elements[0]).toEqual(before);
