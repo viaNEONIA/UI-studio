@@ -34,3 +34,17 @@ test('fit resets pan and zoom in editing and meeting, supports extreme canvas an
 test('unbuilt local HTML supports property persistence and centered fit',async({page})=>{
  const {pathToFileURL}=await import('node:url');await page.goto(pathToFileURL(process.cwd()+'/index.html').href);await expandEditorPanels(page);await page.locator('#addCircle').click();await placePendingObject(page);await input(page,'#pBg','#ff0000');await savePreset(page,'丸');await page.reload();await expandEditorPanels(page);await page.locator('#addCircle').click();await placePendingObject(page);expect((await saved(page)).screens[0].elements[0].bg).toBe('#ff0000');await page.locator('#meetingFit').click();await assertFit(page);
 });
+
+test('legacy preset anchors round trip but are never applied to PDF annotation geometry',async({page})=>{
+ const config={version:1,presets:[{id:'legacy-box',name:'旧設定',type:'box',values:{w:150,h:90,bg:'#ff0000',color:'#172235',font:16,radius:0,anchorX:'right',anchorY:'stretch'}}],defaults:{box:'legacy-box'}};
+ await page.locator('#propertyPresetsFile').setInputFiles({name:'legacy-settings.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(config))});
+ await expect(page.locator('#propertyPresetStatus')).toContainText('読み込み');
+ expect(await settings(page)).toEqual(config);
+ await page.locator('#addBox').click();await placePendingObject(page);
+ const before=(await saved(page)).screens[0].elements[0];
+ expect([before.w,before.h,before.bg]).toEqual([150,90,'#ff0000']);
+ expect(before.anchorX??'left').toBe('left');expect(before.anchorY??'top').toBe('top');
+ await settingsControl(page,'#preset').selectOption('768,1024');
+ expect((await saved(page)).screens[0].elements[0]).toEqual(before);
+ expect(await settings(page)).toEqual(config);
+});
