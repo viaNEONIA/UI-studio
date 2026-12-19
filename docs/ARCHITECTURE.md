@@ -4,7 +4,7 @@
 - `src/styles/`: 基本CSSと改良UI CSS。開発時は外部参照、配布時は埋め込み。
 - `src/editor/`: 設定UI、範囲選択、回転、描画補助表示、補助線、レイヤー、プロパティ表示、復旧DB、保存、読込の10モジュール。明示的な引数で編集状態や操作を受け取る。
 - `scripts/inline-editor-scripts.mjs`: モジュール一覧・順序を検証し単独HTMLへ埋め込む。欠落・重複・順序不一致はエラー。
-- `src/meeting-tools.mjs`: PDF背景処理、html2canvasによるページ合成、ベクターPDF・PptxGenJSによる出力、旧HTML資料メタデータの検証・保持、ZIP等の公開API。
+- `src/meeting-tools.mjs`: PDF背景処理、html2canvasによるページ合成、ベクターPDF・PptxGenJSによる出力、旧HTML資料メタデータの検証・保持、ZIP等の公開API。旧資料の互換処理は `src/legacy-html-data.mjs` に分離。jsPDFはテストデータ生成専用で、製品バンドルには含めない。
 - `src/pdf-background.mjs`: PDF.jsの取込と再描画、1文書の解析キャッシュ、キャンセル可能な直列描画キュー。
 - `src/pdf-render-plan.mjs`: ページの配置・表示領域・倍率から描画範囲と解像度を計算。最大8192px/辺・約840万画素に制限。
 - `scripts/build.mjs`: esbuildでライブラリとPDF標準フォント/CMap/画像デコーダをまとめ、単独ファイルの`dist/index.html`を生成。第三者ライセンス表示も生成。
