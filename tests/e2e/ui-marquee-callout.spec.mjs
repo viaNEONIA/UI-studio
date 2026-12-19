@@ -28,7 +28,7 @@ test('settings dialog and toolbar use existing controls',async({page})=>{
  }
  await expect(page.locator('#screenSettings > summary')).toBeHidden();
  await expect(page.locator('#placementControls #snapOn')).toBeVisible();
- await expect(page.locator('#exportMenu #exportAI')).toBeAttached();
+ await expect(page.locator('#exportMenu #exportAI')).toHaveCount(0);
  await expect(page.locator('#pdfExportOptions > summary')).toBeVisible();
  await page.locator('#pdfAuthor').fill('試験作成者');
  await page.locator('#pdfExportMode').selectOption('editable');
@@ -47,7 +47,7 @@ test('settings dialog and toolbar use existing controls',async({page})=>{
  await page.locator('#closeScreenSettings').click();
  await expect(page.locator('#screenSettingsDialog')).not.toBeVisible();
  await page.locator('#exportMenu > summary').click();
- await expect(page.locator('#exportMenu #exportAI')).toBeVisible();
+ await expect(page.locator('#exportMenu #exportAI')).toHaveCount(0);
 });
 test('callout empty area passes through to lower object; text box remains selectable',async({page})=>{
  await load(page);
@@ -108,7 +108,7 @@ test('Full HD: save and output menus open exclusively and settings closes the me
  for(const id of ['saveNoteAs','backupZip','saveJson','loadJson'])await expect(save.locator('#'+id)).toBeVisible();
  await output.locator(':scope > summary').click();
  await expect(save).not.toHaveAttribute('open','');
- for(const id of ['exportHtml','exportPptx','exportPng','exportPdf','exportAI'])await expect(output.locator('#'+id)).toBeVisible();
+ for(const id of ['exportHtml','exportPptx','exportPng','exportPdf'])await expect(output.locator('#'+id)).toBeVisible();
  await page.keyboard.press('Escape');
  await expect(output.locator('#exportPdf')).toBeHidden();
  await expect(output.locator(':scope > summary')).toBeFocused();
