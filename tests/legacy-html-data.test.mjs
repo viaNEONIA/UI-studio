@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {validateHTMLProject,pruneHTMLSources} from '../src/html-instructions.mjs';
+import {validateHTMLProject,pruneHTMLSources} from '../src/legacy-html-data.mjs';
 const source={name:'slides.html',html:'<!doctype html><p>Hello</p>',sourceHash:'a'.repeat(64),viewport:{width:640,height:360}};
 const target={elementId:'save',selector:'#save',textHint:'保存',bounds:{x:100,y:70,width:90,height:40}};
 const obj=(changes={})=>({id:'a1',type:'box',x:60,y:100,w:100,h:80,text:'',stroke:'#ff0000',strokeWidth:2,...changes});

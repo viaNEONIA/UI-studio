@@ -8,12 +8,11 @@
 | --- | --- |
 | PDF.js | Apache-2.0 |
 | pdf-lib / fontkit | MIT |
-| html2canvas / PptxGenJS / Ajv | MIT |
+| html2canvas / PptxGenJS | MIT |
 | JSZip | MIT または GPL-3.0以降（MITを選択） |
-| DOMPurify | MPL-2.0 または Apache-2.0（Apache-2.0を選択） |
 | Kaigi Note Sans JP | SIL OFL 1.1（改変フォント） |
 
-依存宣言には未使用のライブラリも含まれます。実際の同梱一覧・正確なバージョン・原文はビルド済み THIRD_PARTY_NOTICES.txt を参照してください。
+Ajvは廃止済みのAI指示JSON生成用だったため依存から削除しました。jsPDFは試験用PDFの生成に限って使用する開発依存です。DOMPurifyはjsPDFの間接的な開発用オプション依存として残りますが、製品バンドルには含まれません。実際の同梱一覧・正確なバージョン・原文はビルド済み THIRD_PARTY_NOTICES.txt を参照してください。
 
 ## 配布管理
 

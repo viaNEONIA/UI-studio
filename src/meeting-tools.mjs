@@ -1,4 +1,4 @@
-import {validateHTMLProject,pruneHTMLSources} from './html-instructions.mjs';
+import {validateHTMLProject,pruneHTMLSources} from './legacy-html-data.mjs';
 import {captureBounds,captureStamp} from './stamp-capture.mjs';
 import {replacementReport} from './pdf-text-fallback.mjs';
 import * as shapeGestures from './shape-gestures.mjs';
