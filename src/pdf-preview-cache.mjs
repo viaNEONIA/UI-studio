@@ -18,7 +18,7 @@ export class PDFPreviewCache{
  constructor({maxPixels=8388608,maxEntries=2}={}){this.maxPixels=maxPixels;this.maxEntries=maxEntries;this.entries=[]}
  compatible(context){return this.entries.filter(e=>e.key===context.key&&e.source===context.source)}
  touch(entry){this.entries=this.entries.filter(e=>e!==entry);this.entries.unshift(entry);return entry}
- put(entry){this.touch(entry);while(this.entries.length>this.maxEntries||this.pixels>this.maxPixels)this.dispose(this.entries.at(-1));return entry}
+ put(entry){const pixels=entry.canvas.width*entry.canvas.height;if(!Number.isFinite(pixels)||pixels<=0||pixels>this.maxPixels||this.maxEntries<1){this.dispose(entry);return null}this.touch(entry);while(this.entries.length>this.maxEntries||this.pixels>this.maxPixels)this.dispose(this.entries.at(-1));return entry}
  get pixels(){return this.entries.reduce((n,e)=>n+e.canvas.width*e.canvas.height,0)}
  retain(predicate){for(const e of [...this.entries])if(!predicate(e))this.dispose(e)}
  dispose(entry){if(!entry)return;this.entries=this.entries.filter(e=>e!==entry);entry.canvas.remove();entry.canvas.width=entry.canvas.height=0}

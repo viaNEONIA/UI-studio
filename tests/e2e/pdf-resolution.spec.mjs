@@ -68,3 +68,17 @@ test('PDF parsing uses a real offline worker with a functional fallback when wor
  await settingsControl(page,'#bgRemove').click();await expect.poll(()=>page.workers().length).toBe(0);
  await page.addInitScript(()=>{window.Worker=class{constructor(){throw Error('Worker blocked for fallback test')}}});await page.reload();await expandEditorPanels(page);await imported(page,sample(1));await view(page,4);expect(await page.evaluate(()=>!!globalThis.pdfjsWorker?.WorkerMessageHandler)).toBe(true);
 });
+
+test('near-limit integer canvas stays within budget and renders real tall PDF content',async({page})=>{
+ const pdf=new jsPDF({unit:'pt',format:[268,2024]});pdf.setFillColor(245,220,200);pdf.rect(0,0,268,2024,'F');
+ const bytes=Buffer.from(pdf.output('arraybuffer'));await imported(page,bytes);const before=await saved(page);
+ const result=await page.evaluate(async({source,meta})=>{
+  const tools=window.MeetingTools,b={x:0,y:0,w:meta.pageWidth,h:meta.pageHeight},plan=tools.planPDFRegion(meta,b,{x:0,y:0,width:b.w,height:b.h},4),canvas=document.createElement('canvas');
+  try{
+   const painted=await tools.renderPDFRegion(source,1,plan,canvas),pixels=canvas.width*canvas.height,center=[...canvas.getContext('2d').getImageData(Math.floor(canvas.width/2),Math.floor(canvas.height/2),1,1).data];
+   return {painted,pixels,width:canvas.width,height:canvas.height,center};
+  }finally{canvas.width=canvas.height=0}
+ },{source:bytes.toString('base64'),meta:before.screens[0].background.pdf});
+ expect(result.painted).toBe(true);expect(result.pixels).toBeLessThanOrEqual(8388608);expect(result.width).toBeLessThanOrEqual(8192);expect(result.height).toBeLessThanOrEqual(8192);expect(result.center[0]).toBeGreaterThan(230);expect(result.center[1]).toBeLessThan(235);expect(result.center[2]).toBeLessThan(220);expect(result.center[3]).toBe(255);
+ expect(await saved(page)).toEqual(before);
+});

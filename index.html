@@ -280,7 +280,7 @@ function schedulePDFBackground(){
    pdfRuntimeActive=true;const painted=await tools.renderPDFRegion(context.source,b.pdf.pageNumber,plan,canvas,controller.signal);
    const current=screen().background,currentImage=$('device').querySelector('img.document-background');
    if(!painted||generation!==pdfPreviewGeneration||!current?.visible||!current.pdf||!currentImage||pdfPreviewContext(current).key!==context.key||pdfPreviewContext(current).source!==context.source){canvas.width=canvas.height=0;return}
-   pdfPreviewPending=null;pdfPreviewController=null;pdfPreviewCache.put({...context,plan,canvas});showPDFPreview({plan,canvas},current,currentImage);
+   pdfPreviewPending=null;pdfPreviewController=null;const entry=pdfPreviewCache.put({...context,plan,canvas});if(!entry){status.textContent='PDF：画素数上限のため既存プレビューを表示しています';return}showPDFPreview(entry,current,currentImage);
    status.textContent=plan.limited?'PDF：再描画済み（表示領域の画素数上限に合わせて調整）':'PDF：表示倍率に合わせて再描画済み';
   }catch(error){canvas.width=canvas.height=0;if(!controller.signal.aborted&&generation===pdfPreviewGeneration){pdfPreviewPending=null;pdfPreviewController=null;status.textContent='PDFを再描画できませんでした。プレビューを表示しています: '+error.message}}
  },180);

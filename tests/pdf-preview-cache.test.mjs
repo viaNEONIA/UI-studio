@@ -22,7 +22,7 @@ test('cache retains compatible tiles in LRU order and releases evicted bitmap me
  assert.deepEqual(cache.compatible({key:'a',source:'other'}),[]);assert.deepEqual(cache.compatible({key:'a',source:'pdf'}),[a]);
  cache.retain(e=>e.key==='a');assert.equal(c.canvas.width,0);cache.clear();assert.equal(a.canvas.width,0);assert.equal(cache.pixels,0);
 });
-test('cache also enforces total pixels and disposes an oversized entry',()=>{
+test('cache rejects oversized entries without evicting an existing preview',()=>{
  const cache=new PDFPreviewCache({maxPixels:150,maxEntries:2}),a=entry('a'),b=entry('b');cache.put(a);cache.put(b);assert.deepEqual(cache.entries,[b]);assert.equal(a.canvas.width,0);
- const huge=entry('huge',200);cache.put(huge);assert.equal(cache.pixels,0);assert.equal(huge.canvas.width,0);
+ const huge=entry('huge',200);assert.equal(cache.put(huge),null);assert.deepEqual(cache.entries,[b]);assert.equal(cache.pixels,100);assert.equal(huge.canvas.width,0);assert(huge.canvas.removed);assert.equal(b.canvas.width,100);
 });
