@@ -115,3 +115,22 @@ test('standalone note restores the committed IndexedDB record after a real brows
   await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200});
  }
 });
+
+test('hiding the document starts pending recovery without waiting for the debounce',async({page})=>{
+ await page.goto('/');await loadNote(page);
+ const result=await page.evaluate(()=>{
+  let puts=0;const put=IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put=function(...args){puts++;return put.apply(this,args)};
+  try{
+   const input=document.querySelector('#pText');
+   input.value='非表示前の最新注記';input.dispatchEvent(new Event('input',{bubbles:true}));
+   const pending=document.querySelector('#recoveryStatus').textContent,before=puts;
+   Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+   document.dispatchEvent(new Event('visibilitychange'));
+   return {pending,before,after:puts};
+  }finally{delete document.visibilityState;IDBObjectStore.prototype.put=put}
+ });
+ expect(result.pending).toContain('保存待ち');expect(result.before).toBe(0);expect(result.after).toBe(1);
+ await expect.poll(async()=>(await persisted(page))?.screens[0].elements[0].text).toBe('非表示前の最新注記');
+ await expect(page.locator('#recoveryStatus')).toContainText('保存済み');
+});
