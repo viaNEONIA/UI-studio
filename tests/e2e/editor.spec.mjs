@@ -13,7 +13,7 @@ async function saved(page) {return JSON.parse(await download(page,'#saveJson'));
 async function move(page, locator, dx, dy) {const r=await locator.boundingBox();await page.mouse.move(r.x+5,r.y+5);await page.mouse.down();await page.mouse.move(r.x+5+dx*.65,r.y+5+dy*.65,{steps:5});await page.mouse.up();}
 test.beforeEach(async ({page}, testInfo) => {if(process.env.BASELINE && /group at edge|invalid import|export escapes/.test(testInfo.title))test.fail(true,'Original v0.6 regression reproduction');await page.goto('/');await expandEditorPanels(page);});
 test('all components add; undo, redo, delete',async({page})=>{
-  const buttons=page.locator('#components button'),count=await buttons.count();for(let i=0;i<await buttons.count();i++){await buttons.nth(i).click();await placePendingObject(page);await placeDefaultLine(page)}
+  const buttons=page.locator('#components button'),count=await buttons.count();if(!process.env.BASELINE){expect(await buttons.allTextContents()).toEqual(['テキスト','四角形','画像','区切り線','直線','矢印','折れ線','曲線']);await page.locator('#quickSettingsPanel').click();await expect(page.locator('#defaultObjectType option')).toHaveCount(11);await expect(page.locator('#defaultObjectType option[value=button]')).toHaveCount(0);await expect(page.locator('#defaultObjectType option[value=html]')).toHaveCount(0);await page.locator('#closeScreenSettings').click()}for(let i=0;i<await buttons.count();i++){await buttons.nth(i).click();await placePendingObject(page);await placeDefaultLine(page)}
   await expect(page.locator('.element')).toHaveCount(count);
   await page.locator('#undo').click();await expect(page.locator('.element')).toHaveCount(count-1);
   await page.locator('#redo').click();await expect(page.locator('.element')).toHaveCount(count);
