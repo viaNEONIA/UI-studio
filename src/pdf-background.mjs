@@ -1,7 +1,7 @@
 import * as pdfjs from 'pdfjs-dist/build/pdf.mjs';
 import workerSource from 'pdf-worker-code';
 import assets from 'pdf-assets';
-import {decodePDFSource} from './pdf-binary.mjs';
+import {encodePDFSource,decodePDFSource} from './pdf-binary.mjs';
 import {assertPDFFileSize,assertPDFPageCount,createPDFPreviewBudget} from './pdf-import-limits.mjs';
 export {planPDFRegion} from './pdf-render-plan.mjs';
 // Classic Blob workers work from standalone file:// pages in Chromium, unlike
@@ -20,7 +20,7 @@ async function startPDFWorker(){
   return {worker:new pdfjs.PDFWorker({port}),port};
  }catch(error){port.terminate();throw error}
 }
-class EmbeddedBinaryData { async fetch({kind,filename}) { const encoded=assets[kind+'/'+filename];if(!encoded)throw Error('PDFリソースが見つかりません: '+filename);return Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)); } }
+class EmbeddedBinaryData { async fetch({kind,filename}) { const encoded=assets[kind+'/'+filename];if(!encoded)throw Error('PDFリソースが見つかりません: '+filename);return decodePDFSource(encoded); } }
 async function openPDF(data){
  let native;try{native=await startPDFWorker()}catch{/* PDF.js loads the embedded fake-worker fallback when Worker is blocked. */}
  let task;
@@ -28,10 +28,9 @@ async function openPDF(data){
  let passwordReject;const passwordError=new Promise((_,reject)=>passwordReject=reject);task.onPassword=()=>passwordReject(Error('パスワード付きPDFには対応していません'));
  return {document:Promise.race([task.promise,passwordError]),task:{async destroy(){try{await task.destroy()}finally{native?.worker.destroy();native?.port.terminate()}}}};
 }
-function encode(bytes){const pieces=[];for(let i=0;i<bytes.length;i+=32768)pieces.push(String.fromCharCode(...bytes.subarray(i,i+32768)));return btoa(pieces.join(''))}
 export async function readPDF(file,onProgress,{replace=false}={}){
  assertPDFFileSize(file.size);
- const bytes=new Uint8Array(await file.arrayBuffer()),source=encode(bytes),opened=await openPDF(bytes);let pdf;
+ const bytes=new Uint8Array(await file.arrayBuffer()),source=encodePDFSource(bytes),opened=await openPDF(bytes);let pdf;
  try {pdf=await opened.document;assertPDFPageCount(pdf.numPages,replace);const pages=[],budget=createPDFPreviewBudget();
  for(let i=1;i<=pdf.numPages;i++){
   onProgress?.(i,pdf.numPages);const page=await pdf.getPage(i),initial=page.getViewport({scale:1}),scale=Math.min(2,2400/Math.max(initial.width,initial.height)),view=page.getViewport({scale}),canvas=document.createElement('canvas');
