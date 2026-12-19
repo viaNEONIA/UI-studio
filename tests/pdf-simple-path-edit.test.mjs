@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {PDFDocument,PDFName,PDFArray,PDFRawStream,PDFString,degrees,rgb,decodePDFRawStream,StandardFonts} from 'pdf-lib';
+import {getDocument,AnnotationMode} from 'pdfjs-dist/legacy/build/pdf.mjs';
+import {inspectSimplePaths,editSimplePath} from '../src/pdf-simple-path-edit.mjs';
+const name=PDFName.of,hash=b=>createHash('sha256').update(b).digest('hex');
+const content='q\n0 0 1 rg\n20 20 80 80 re\nf\nQ\nq\n1 0 0 rg\n40 40 30 30 re\nf\nQ\nq\n0 0 0 RG\n2 w\n10 150 m\n110 150 l\nS\nQ\n';
+async function fixture({raw=content,rotate=false,annotation=false,shared=true}={}){
+ const doc=await PDFDocument.create(),p=doc.addPage([240,200]),other=doc.addPage([240,200]);
+ const stream=doc.context.register(doc.context.flateStream(raw));p.node.set(name('Contents'),stream);
+ other.node.set(name('Contents'),shared?stream:doc.context.register(doc.context.flateStream('q\n1 1 1 rg\n0 0 10 10 re\nf\nQ\n')));
+ if(rotate){p.setCropBox(10,10,220,180);p.setRotation(degrees(90))}
+ if(annotation){const annot=doc.context.register(doc.context.obj({Type:'Annot',Subtype:'Text',Rect:[5,5,15,15],Contents:PDFString.of('Test')}));p.node.addAnnot(annot)}
+ return doc.save();
+}
+async function pixels(bytes,pageNumber){
+ const task=getDocument({data:bytes.slice(),isEvalSupported:false});
+ try{
+  const doc=await task.promise,p=await doc.getPage(pageNumber),viewport=p.getViewport({scale:1});
+  const {canvas,context}=doc.canvasFactory.create(viewport.width,viewport.height);
+  await p.render({canvas,canvasContext:context,viewport,annotationMode:AnnotationMode.DISABLE}).promise;
+  return {w:canvas.width,h:canvas.height,data:new Uint8Array(context.getImageData(0,0,canvas.width,canvas.height).data)};
+ }finally{await task.destroy()}
+}
+function at(r,x,y){return Array.from(r.data.slice((y*r.w+x)*4,(y*r.w+x)*4+4))}
+function unchangedOutside(a,b,regions){
+ assert.equal(a.w,b.w);assert.equal(a.h,b.h);
+ for(let y=0;y<a.h;y++)for(let x=0;x<a.w;x++){
+  if(regions.some(([l,t,r,bot])=>x>=l&&x<r&&y>=t&&y<bot))continue;
+  const i=(y*a.w+x)*4;for(let j=0;j<4;j++)assert.equal(a.data[i+j],b.data[i+j],x+','+y);
+ }
+}
+async function edited(bytes,id,action,extra={}){
+ const {sourceHash}=await inspectSimplePaths(bytes,1);
+ return editSimplePath(bytes,{pageNumber:1,sourceHash,id,action,...extra});
+}
+test('delete truly removes PDF path, reveals underlying blue, preserves other pixels and shared page',async()=>{
+ const source=await fixture(),original=hash(source),before=await pixels(source,1);
+ const inspection=await inspectSimplePaths(source,1);assert.deepEqual(inspection.paths.map(p=>p.kind),['rectangle','rectangle','line']);
+ const output=await edited(source,'path-1','delete'),after=await pixels(output,1);
+ assert.deepEqual(at(before,55,145),[255,0,0,255]);assert.deepEqual(at(after,55,145),[0,0,255,255]);
+ unchangedOutside(before,after,[[40,130,70,160]]);
+ assert.equal(hash((await pixels(source,2)).data),hash((await pixels(output,2)).data));
+ assert.equal(hash(source),original);
+ assert.deepEqual((await inspectSimplePaths(output,1)).paths.map(p=>p.kind),['rectangle','line']);
+ const out=await PDFDocument.load(output),p1=out.getPage(0),p2=out.getPage(1);
+ assert.notEqual(p1.node.get(name('Contents')).toString(),p2.node.get(name('Contents')).toString());
+ const stream=p1.node.Contents();assert.ok(stream instanceof PDFRawStream);
+ const raw=new TextDecoder().decode(decodePDFRawStream(stream).decode());assert.equal(raw,content.replace('q\n1 0 0 rg\n40 40 30 30 re\nf\nQ',''));
+});
+test('move path by native PDF points and leave unaffected pixels and other page identical',async()=>{
+ const source=await fixture(),before=await pixels(source,1);
+ const output=await edited(source,'path-1','move',{dx:80,dy:0}),after=await pixels(output,1);
+ assert.deepEqual(at(after,55,145),[0,0,255,255]);assert.deepEqual(at(after,135,145),[255,0,0,255]);
+ unchangedOutside(before,after,[[40,130,70,160],[120,130,150,160]]);
+ assert.equal(hash((await pixels(source,2)).data),hash((await pixels(output,2)).data));
+ assert.deepEqual((await inspectSimplePaths(output,1)).paths[1].bounds,[120,40,150,70]);
+});
+test('page crop, rotation and previous annotations are retained; line move supports fractional displacement',async()=>{
+ const source=await fixture({rotate:true,annotation:true}),output=await edited(source,'path-2','move',{dx:-.25,dy:10.125});
+ const before=await PDFDocument.load(source),after=await PDFDocument.load(output),a=before.getPage(0),b=after.getPage(0);
+ assert.deepEqual(b.getMediaBox(),a.getMediaBox());assert.deepEqual(b.getCropBox(),a.getCropBox());assert.equal(b.getRotation().angle,90);
+ assert.equal(b.node.Annots().size(),a.node.Annots().size());
+ const ref=b.node.Annots().get(0),dict=after.context.lookup(ref);
+ assert.equal(dict.get(name('Subtype')).toString(),'/Text');assert.equal(dict.get(name('Contents')).toString(),'(Test)');
+ assert.deepEqual((await inspectSimplePaths(output,1)).paths[2].bounds,[9.75,160.125,109.75,160.125]);
+});
+test('actual pdf-lib line and rectangle operators are supported; text on selected page is rejected',async()=>{
+ const doc=await PDFDocument.create(),p=doc.addPage([240,200]);
+ p.drawLine({start:{x:10,y:20},end:{x:30,y:40},thickness:1,color:rgb(0,0,0)});
+ p.drawRectangle({x:50,y:60,width:20,height:30,color:rgb(1,0,0)});
+ const source=await doc.save();assert.deepEqual((await inspectSimplePaths(source,1)).paths.map(p=>p.bounds),[[10,20,30,40],[50,60,70,90]]);
+ const textDoc=await PDFDocument.create(),textPage=textDoc.addPage([240,200]);textPage.drawLine({start:{x:10,y:20},end:{x:30,y:40}});textPage.drawText('text',{font:await textDoc.embedFont(StandardFonts.Helvetica),x:20,y:100});await assert.rejects(inspectSimplePaths(await textDoc.save(),1),/対象外/);
+});
+test('reject unsupported operators, non-isolated paths, stale fingerprint, invalid moves and multi-stream pages',async()=>{
+ for(const raw of ['10 10 m 20 20 l S','q 1 0 0 1 0 0 cm 0 0 m 1 1 l S Q Q','q 0 0 5 5 re W n Q','q 2 0 0 2 0 0 cm 0 0 5 5 re f Q','q /Im0 Do Q','q 0 0 m 1 1 l 2 3 l S Q','q 0 0 5 5 re f Q % comment','q 0 0 5 5 re f Q\nq BT ET Q','q 0 0 5 5 re f Q\nq 0 0 5 5 re Q']){
+  await assert.rejects(inspectSimplePaths(await fixture({raw}),1),/対象外/,raw);
+ }
+ const source=await fixture(),{sourceHash}=await inspectSimplePaths(source,1);
+ await assert.rejects(editSimplePath(source,{pageNumber:1,sourceHash:'wrong',id:'path-0',action:'delete'}),/原本が検査時と異なる/);
+ await assert.rejects(edited(source,'path-0','move',{dx:1e-8}),/精度/);
+ await assert.rejects(edited(source,'missing','delete'),/対象ID/);
+ const doc=await PDFDocument.load(source),p=doc.getPage(0),ref=p.node.get(name('Contents'));p.node.set(name('Contents'),doc.context.obj([ref,ref]));
+ await assert.rejects(inspectSimplePaths(await doc.save(),1),/複数コンテンツ/);
+});
+test('deleting the only path leaves an empty page rather than a replacement graphic',async()=>{
+ const source=await fixture({raw:'q\n0 0 10 10 re\nf\nQ'});
+ const output=await edited(source,'path-0','delete');assert.deepEqual((await inspectSimplePaths(output,1)).paths,[]);
+ assert.deepEqual(at(await pixels(output,1),5,195),[255,255,255,255]);
+});
+
+test('rejects compressed expansion beyond the research budget, overlong token lists and form-bearing documents',async()=>{
+ await assert.rejects(inspectSimplePaths(await fixture({raw:' '.repeat(4*1024*1024+1)}),1),/展開ストリーム容量/);
+ await assert.rejects(inspectSimplePaths(await fixture({raw:'q '.repeat(100001)}),1),/描画命令数/);
+ const doc=await PDFDocument.load(await fixture());doc.getForm().createTextField('field');
+ await assert.rejects(inspectSimplePaths(await doc.save(),1),/フォーム・署名/);
+});
