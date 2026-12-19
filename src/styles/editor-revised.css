@@ -3,3 +3,21 @@
 #screenSettingsDialog{width:min(900px,94vw);max-height:90vh;overflow:auto;background:#192337;color:#e8edf6;border:1px solid #61738f;border-radius:12px;padding:16px}#screenSettingsDialog::backdrop{background:#0009}#screenSettingsDialog>header{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;background:#192337;z-index:2;padding:6px 0 12px}#screenSettingsDialog #screenSettings{display:block}#screenSettingsDialog #screenSettings>summary{display:none}
 body .layout{grid-template-columns:230px minmax(320px,1fr) 180px}body .right{padding:5px;font-size:11px}body .right label{margin:4px 0 2px;font-size:10px}body .right button,body .right input,body .right select{font-size:11px;padding:3px;min-width:0}body .right details summary{padding:5px 0}body .right .palette{gap:2px;margin:3px 0}body .right .palette button,body .right #strokePalette button,body .right #appearanceColors .palette button{width:17px;height:17px;padding:0}body .right .range-number{grid-template-columns:minmax(0,1fr) 44px;gap:3px}body .right .prop-grid{gap:3px}body .right #appearancePanel{padding:0 4px 5px}body .right #transformToolbar{padding:4px;gap:3px}body .right .hint{font-size:10px}body .right #appearanceColors>div{grid-template-columns:minmax(0,1fr) 28px}body .right #rotationPanel{padding:4px!important}body.meeting-mode .layout{grid-template-columns:minmax(0,1fr)}@media(max-width:900px){body .layout{grid-template-columns:180px minmax(0,1fr)}}
 .element.callout-element{pointer-events:none}.callout-element .callout-text-hit{pointer-events:all}.callout-element .callout-line-hit{pointer-events:stroke}.callout-element .vertex{pointer-events:auto}.callout-element.locked .callout-text-hit,.callout-element.locked .callout-line-hit{pointer-events:none}.marquee-selection{position:absolute;pointer-events:none;z-index:10004;border:1px solid #2563eb;background:#60a5fa33}
+
+/* Separate, modal trial editor: never overlay editable controls on the note. */
+dialog.base-pdf-editor{width:min(1120px,94vw);max-width:94vw;max-height:92vh;box-sizing:border-box;padding:18px;background:#f8fafc;color:#172235;border:1px solid #94a3b8;border-radius:10px;overflow:auto}
+.base-pdf-editor::backdrop{background:rgba(15,23,42,.66)}
+.base-pdf-editor header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.base-pdf-editor h2{margin:0;font-size:19px}
+.base-pdf-notice{font-size:13px;line-height:1.6;margin:8px 0 14px}
+.base-pdf-layout{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:16px;align-items:start}
+.base-pdf-preview{min-height:120px;padding:10px;background:#e2e8f0;border:1px solid #cbd5e1;display:flex;justify-content:center;align-items:flex-start;overflow:auto;max-height:61vh}
+.base-pdf-stage{position:relative;max-width:100%;overflow:hidden;background:white;cursor:crosshair;flex:none}
+.base-pdf-stage canvas{display:block;width:100%;height:100%;object-fit:fill}
+#basePDFHighlight{position:absolute;outline:2px solid #0284c7;background:rgba(14,165,233,.14);min-width:2px;min-height:2px;pointer-events:none}
+.base-pdf-controls{display:grid;gap:8px;min-width:0}
+.base-pdf-controls input,.base-pdf-controls select,.base-pdf-controls button{box-sizing:border-box;width:100%;min-width:0}
+.base-pdf-controls label{font-size:13px}
+.base-pdf-controls hr{width:100%;border:0;border-top:1px solid #cbd5e1}
+.base-pdf-editor #basePDFStatus{font-size:13px;line-height:1.5;overflow-wrap:anywhere;margin:10px 0 0}
+@media(max-width:700px){.base-pdf-layout{grid-template-columns:1fr}.base-pdf-preview{max-height:45vh}}

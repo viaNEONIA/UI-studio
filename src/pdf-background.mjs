@@ -58,3 +58,18 @@ export function renderPDFRegion(source,pageNumber,plan,canvas,signal){return ser
   if(signal?.aborted){canvas.width=canvas.height=0;return false}return true;
  }catch(error){canvas.width=canvas.height=0;if(signal?.aborted)return false;await closePDF();throw error}
 })}
+
+// The experimental base editor owns a separate short-lived PDF worker. Never
+// replace the normal preview cache or transfer the caller's editable bytes.
+export async function renderSourceEditPreview(bytes,pageNumber,canvas){
+ const opened=await openPDF(Uint8Array.from(bytes));let page;
+ try{
+  const pdf=await opened.document;page=await pdf.getPage(pageNumber);
+  const view=page.getViewport({scale:1});
+  if(!Number.isFinite(view.width)||!Number.isFinite(view.height)||view.width<=0||view.height<=0)throw Error('PDFページ寸法が無効です');
+  const scale=Math.min(2,1440/Math.max(view.width,view.height)),raster=page.getViewport({scale});
+  canvas.width=Math.max(1,Math.ceil(raster.width));canvas.height=Math.max(1,Math.ceil(raster.height));
+  await page.render({canvasContext:canvas.getContext('2d'),viewport:raster}).promise;
+  return {width:view.width,height:view.height,transform:Array.from(view.transform)};
+ }finally{try{page?.cleanup()}finally{await opened.task.destroy()}}
+}
