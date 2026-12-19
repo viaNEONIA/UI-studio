@@ -1,0 +1,62 @@
+import {test,expect} from '@playwright/test';
+import {PDFDocument,degrees,rgb,StandardFonts} from 'pdf-lib';
+import {readFile} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+import {resolve} from 'node:path';
+import {clickToolbar,expandEditorPanels} from './editor-panels.mjs';
+import {inspectSimplePaths} from '../../src/pdf-simple-path-edit.mjs';
+async function sample(unsupported=false){
+ const doc=await PDFDocument.create(),p=doc.addPage([300,200]);p.setCropBox(10,10,280,180);p.setRotation(degrees(90));
+ p.drawLine({start:{x:20,y:30},end:{x:40,y:30},color:rgb(0,0,0),thickness:1});
+ p.drawRectangle({x:50,y:60,width:30,height:30,color:rgb(1,0,0)});
+ if(unsupported)p.drawText('unsupported',{x:100,y:100,font:await doc.embedFont(StandardFonts.Helvetica)});
+ const other=doc.addPage([300,200]);other.drawRectangle({x:20,y:30,width:10,height:10,color:rgb(0,0,1)});
+ return Buffer.from(await doc.save());
+}
+async function saveNote(page){
+ const pending=page.waitForEvent('download');await clickToolbar(page.locator('#saveJson'));
+ return JSON.parse(await readFile(await(await pending).path(),'utf8'));
+}
+async function importPDF(page,bytes){
+ await page.locator('#documentFile').setInputFiles({name:'base.pdf',mimeType:'application/pdf',buffer:bytes});
+ await expect(page.locator('#meetingStatus')).toContainText('取り込みました',{timeout:60000});
+}
+async function openTrial(page){
+ await page.locator('#quickSettingsPanel').click();
+ await page.locator('#basePDFEdit').evaluate(n=>{for(let p=n.parentElement;p&&p.tagName!=='DIALOG';p=p.parentElement)if(p.tagName==='DETAILS')p.open=true});
+ await page.locator('#basePDFEdit').click();
+ await expect(page.locator('#basePDFEditor')).toBeVisible();
+ await expect(page.locator('#basePDFClose')).toBeEnabled({timeout:60000});
+}
+async function closeTrial(page){
+ await page.locator('#basePDFClose').click();await expect(page.locator('#basePDFEditor')).toHaveCount(0);
+ if(await page.locator('#screenSettingsDialog').evaluate(n=>n.open))await page.locator('#closeScreenSettings').click();
+}
+test('standalone trial moves rotated path in screen coordinates, deletes another path, downloads separately and leaves note unchanged',async({page})=>{
+ await page.goto(pathToFileURL(resolve('dist/index.html')).href);await expandEditorPanels(page);
+ const requests=[];page.on('request',r=>{if(/^https?:/.test(r.url()))requests.push(r.url())});
+ const bytes=await sample();await importPDF(page,bytes);
+ const before=await saveNote(page);expect(Object.values(before.pdfSources)).toEqual([bytes.toString('base64')]);
+ await openTrial(page);await expect(page.locator('#basePDFStatus')).toContainText('編集候補 2 件');
+ await expect(page.locator('#basePDFDownload')).toBeDisabled();
+ const stage=page.locator('#basePDFStage'),rect=await stage.boundingBox();
+ await stage.click({position:{x:rect.width*65/180,y:rect.height*55/280}});
+ await expect(page.locator('#basePDFPath')).toHaveValue('path-1');await expect(page.locator('#basePDFHighlight')).toBeVisible();
+ await page.locator('#basePDFMoveX').fill('20');await page.locator('#basePDFMoveY').fill('10');await page.locator('#basePDFMove').click();
+ await expect(page.locator('#basePDFStatus')).toContainText('試験編集済み',{timeout:60000});
+ await page.locator('#basePDFPath').selectOption('path-0');await page.locator('#basePDFDelete').click();
+ await expect(page.locator('#basePDFStatus')).toContainText('編集候補 1 件',{timeout:60000});
+ const pending=page.waitForEvent('download');await page.locator('#basePDFDownload').click();
+ const output=new Uint8Array(await readFile(await(await pending).path()));
+ expect((await inspectSimplePaths(output,1)).paths.map(p=>p.bounds)).toEqual([[60,80,90,110]]);
+ expect((await inspectSimplePaths(output,2)).paths).toEqual((await inspectSimplePaths(bytes,2)).paths);
+ await page.locator('#basePDFReset').click();await expect(page.locator('#basePDFStatus')).toContainText('編集候補 2 件',{timeout:60000});
+ await expect(page.locator('#basePDFDownload')).toBeDisabled();
+ await closeTrial(page);expect(await saveNote(page)).toEqual(before);expect(requests).toEqual([]);
+});
+test('unsupported mixed PDF disables all edits and leaves normal note usable',async({page})=>{
+ await page.goto('/');await expandEditorPanels(page);await importPDF(page,await sample(true));const before=await saveNote(page);
+ await openTrial(page);await expect(page.locator('#basePDFStatus')).toContainText('試験編集できません');
+ for(const id of ['basePDFPath','basePDFMove','basePDFDelete','basePDFReset','basePDFDownload'])await expect(page.locator('#'+id)).toBeDisabled();
+ await closeTrial(page);expect(await saveNote(page)).toEqual(before);
+});
