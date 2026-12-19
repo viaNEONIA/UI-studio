@@ -1,11 +1,10 @@
+// Legacy project metadata only: no HTML parsing, rendering, or instruction export.
 import {objectTree} from './compound-objects.mjs';
-export const actions=['review','modify','move','resize','add','remove','replace'];
+const actions=['review','modify','move','resize','add','remove','replace'];
 const finite=v=>typeof v==='number'&&Number.isFinite(v);
 const rect=b=>b&&['x','y','width','height'].every(k=>finite(b[k]))&&b.width>=0&&b.height>=0;
 const text=(s,max=10000)=>typeof s==='string'&&s.length<=max;
 const own=(o,k)=>o&&Object.hasOwn(o,k);
-export async function htmlHash(html){const bytes=new TextEncoder().encode(html),digest=await crypto.subtle.digest('SHA-256',bytes);return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('')}
-export async function verifyHTMLSource(source){if(await htmlHash(source.html)!==source.sourceHash)throw Error('元HTMLのハッシュが一致しません。原本を再取り込みしてください');return source}
 export function validateHTMLProject(p){
  const fail=()=>{throw Error('HTML資料・AI指示の形式が正しくありません')};
  if(p.htmlSources!=null){if(typeof p.htmlSources!=='object'||Array.isArray(p.htmlSources)||Object.keys(p.htmlSources).length>50)fail();for(const [id,s]of Object.entries(p.htmlSources)){if(!id||!s||!text(s.name,300)||!s.name||!text(s.html,10*1024*1024)||!s.html||!text(s.sourceHash,64)||!/^([a-f0-9]{64})$/.test(s.sourceHash)||!s.viewport||!['width','height'].every(k=>Number.isInteger(s.viewport[k])&&s.viewport[k]>0&&s.viewport[k]<=4096))fail()}}
