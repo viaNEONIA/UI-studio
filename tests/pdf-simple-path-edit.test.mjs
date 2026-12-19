@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {PDFDocument,PDFName,PDFArray,PDFRawStream,PDFString,degrees,rgb,decodePDFRawStream,StandardFonts} from 'pdf-lib';
+import {PDFDocument,PDFName,PDFArray,PDFRawStream,PDFDict,PDFBool,PDFString,degrees,rgb,decodePDFRawStream,StandardFonts} from 'pdf-lib';
 import {getDocument,AnnotationMode} from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {inspectSimplePaths,editSimplePath} from '../src/pdf-simple-path-edit.mjs';
 const name=PDFName.of,hash=b=>createHash('sha256').update(b).digest('hex');
@@ -95,4 +95,48 @@ test('rejects compressed expansion beyond the research budget, overlong token li
  await assert.rejects(inspectSimplePaths(await fixture({raw:'q '.repeat(100001)}),1),/描画命令数/);
  const doc=await PDFDocument.load(await fixture());doc.getForm().createTextField('field');
  await assert.rejects(inspectSimplePaths(await doc.save(),1),/フォーム・署名/);
+});
+
+const redPNG='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAANSURBVAiZY/jPwPAfAAUAAf+rzjaJAAAAAElFTkSuQmCC';
+async function imageFixture(){
+ const doc=await PDFDocument.create(),page=doc.addPage([240,200]),second=doc.addPage([240,200]),img=await doc.embedPng(redPNG);
+ page.drawRectangle({x:20,y:20,width:80,height:80,color:rgb(0,0,1)});
+ page.drawImage(img,{x:40,y:40,width:30,height:30});
+ page.drawImage(img,{x:130,y:40,width:20,height:20});
+ second.drawImage(img,{x:20,y:20,width:40,height:40});
+ return doc.save();
+}
+async function imageRefs(bytes){
+ const doc=await PDFDocument.load(bytes),refs=doc.getPages().flatMap(page=>page.node.Resources().lookup(name('XObject'),PDFDict).values().map(r=>r.toString()));
+ return {refs,hash:hash(doc.context.lookup(doc.getPage(0).node.Resources().lookup(name('XObject'),PDFDict).values()[0],PDFRawStream).getContents())};
+}
+test('image placement moves and deletes without modifying shared underlying image or other page',async()=>{
+ const source=await imageFixture(),original=hash(source),before=await pixels(source,1);
+ const initial=await inspectSimplePaths(source,1);
+ assert.deepEqual(initial.paths.map(p=>[p.kind,p.bounds]),[['rectangle',[20,20,100,100]],['image',[40,40,70,70]],['image',[130,40,150,60]]]);
+ const moved=await edited(source,'path-1','move',{dx:50,dy:0}),after=await pixels(moved,1);
+ assert.deepEqual(at(before,55,145),[255,0,0,255]);assert.deepEqual(at(after,55,145),[0,0,255,255]);
+ assert.deepEqual(at(after,105,145),[255,0,0,255]);assert.deepEqual(at(after,140,150),[255,0,0,255]);
+ unchangedOutside(before,after,[[40,130,70,160],[90,130,120,160]]);
+ assert.deepEqual((await inspectSimplePaths(moved,1)).paths[1].bounds,[90,40,120,70]);
+ const removed=await edited(moved,'path-1','delete'),last=await pixels(removed,1);
+ assert.deepEqual(at(last,105,145),[255,255,255,255]);assert.deepEqual(at(last,140,150),[255,0,0,255]);
+ assert.deepEqual((await inspectSimplePaths(removed,1)).paths.map(p=>p.kind),['rectangle','image']);
+ assert.equal(hash((await pixels(source,2)).data),hash((await pixels(removed,2)).data));assert.equal(hash(source),original);
+ const origRefs=await imageRefs(source),outRefs=await imageRefs(removed);
+ assert.equal(new Set(origRefs.refs).size,1);assert.deepEqual(outRefs,origRefs);
+});
+test('image transform composes prior scale with later translation; unsupported forms and masks fail closed',async()=>{
+ const doc=await PDFDocument.load(await imageFixture()),page=doc.getPage(0),objects=page.node.Resources().lookup(name('XObject'),PDFDict),key=objects.keys()[0];
+ page.node.set(name('Contents'),doc.context.register(doc.context.flateStream('q 20 0 0 30 0 0 cm 1 0 0 1 2 3 cm '+key.toString()+' Do Q')));
+ const bytes=await doc.save(),r=await inspectSimplePaths(bytes,1);
+ assert.deepEqual(r.paths[0].bounds,[40,90,60,120]);
+ assert.deepEqual((await inspectSimplePaths(await edited(bytes,'path-0','move',{dx:5,dy:7}),1)).paths[0].bounds,[45,97,65,127]);
+ const masked=await PDFDocument.load(bytes),maskPage=masked.getPage(0),maskImage=maskPage.node.Resources().lookup(name('XObject'),PDFDict).lookup(key,PDFRawStream);
+ maskImage.dict.set(name('ImageMask'),PDFBool.True);
+ await assert.rejects(inspectSimplePaths(await masked.save(),1),/画像マスク/);
+ const f=await PDFDocument.create(),source=f.addPage([100,100]);source.drawRectangle({x:5,y:5,width:30,height:30});const target=f.addPage([200,200]),form=await f.embedPage(source);target.drawPage(form);
+ await assert.rejects(inspectSimplePaths(await f.save(),2),/画像以外のXObject/);
+ const rot=await PDFDocument.create(),rp=rot.addPage([200,200]),img=await rot.embedPng(redPNG);rp.drawImage(img,{x:20,y:20,width:30,height:40,rotate:degrees(90)});
+ await assert.rejects(inspectSimplePaths(await rot.save(),1),/対象外/);
 });

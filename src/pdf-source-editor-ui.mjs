@@ -10,7 +10,7 @@ export function openBasePDFEditor({source,pageNumber}){
  if(document.querySelector('#basePDFEditor[open]'))return;
  const dialog=document.createElement('dialog');dialog.id='basePDFEditor';dialog.className='base-pdf-editor';dialog.setAttribute('aria-labelledby','basePDFEditorTitle');
  dialog.innerHTML=`<header><h2 id="basePDFEditorTitle">ベースPDF編集（試験）</h2><button id="basePDFClose" type="button">閉じる</button></header>
- <p class="base-pdf-notice">原本と会議ノートは変更しません。編集した元PDF全体を別ファイルに保存します。会議ノートの注釈は含みません。</p>
+ <p class="base-pdf-notice">原本と会議ノートは変更しません。編集した元PDF全体を別ファイルに保存します。会議ノートの注釈は含みません。画像の削除は配置のみを取り除き、画像データの完全消去（墨消し）ではありません。</p>
  <div class="base-pdf-layout"><div class="base-pdf-preview"><div id="basePDFStage" class="base-pdf-stage" aria-label="PDFプレビュー"><canvas></canvas><div id="basePDFHighlight" hidden></div></div></div>
  <div class="base-pdf-controls"><label for="basePDFPath">編集対象</label><select id="basePDFPath" disabled><option value="">未選択</option></select>
  <label for="basePDFMoveX">右方向（pt）</label><input id="basePDFMoveX" type="number" value="0" step="any" min="-100000" max="100000" disabled>
@@ -41,7 +41,7 @@ export function openBasePDFEditor({source,pageNumber}){
    stage.style.aspectRatio=metadata.width+' / '+metadata.height;
    stage.style.width=Math.min(1000,Math.max(360,metadata.width),Math.max(120,window.innerHeight*.55*metadata.width/metadata.height))+'px';
    current=bytes;view=metadata;inspection=result;paths=options;dirty=modified;
-   select.replaceChildren(new Option('未選択',''),...paths.map((p,i)=>new Option((i+1)+'：'+(p.kind==='line'?'直線':'矩形'),p.id)));
+   select.replaceChildren(new Option('未選択',''),...paths.map((p,i)=>new Option((i+1)+'：'+({line:'直線',rectangle:'矩形',image:'画像'}[p.kind]||p.kind),p.id)));
    xInput.value=yInput.value='0';
    status.textContent='ページ '+pageNumber+' ／ 編集候補 '+paths.length+' 件'+(dirty?' ／ 試験編集済み':' ／ 原本');
   }catch(error){canvas.width=canvas.height=0;throw error}

@@ -1,6 +1,6 @@
-// Phase 6-B research: conservative, page-local content-stream rewrite.
-// Not connected to the editor UI. Every unsupported construct fails closed.
-import {PDFDocument,PDFName,PDFArray,PDFRawStream} from 'pdf-lib';
+// Experimental conservative, page-local content-stream rewrite.
+// Every unsupported construct fails closed; trial UI uses a separate copy.
+import {PDFDocument,PDFName,PDFArray,PDFRawStream,PDFDict,PDFNumber,PDFBool} from 'pdf-lib';
 const name=PDFName.of,MAX_SOURCE=50*1024*1024,MAX_STREAM=4*1024*1024,MAX_TOKENS=100000,MAX_COORD=1e6;
 const fail=reason=>{throw Error('PDF直接編集対象外: '+reason)};
 const numeric=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
@@ -24,8 +24,9 @@ async function decode(stream){
  }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
  return new TextDecoder('utf-8',{ignoreBOM:true}).decode(await new Blob(chunks).arrayBuffer());
 }
-function parse(content){
- // Deliberately reject comments, non-ASCII, inline images, strings, names,
+const resourceName=/^\/[A-Za-z0-9_.-]+$/;
+function parse(content,resolveImage){
+ // Deliberately reject comments, non-ASCII, inline images, strings, arbitrary names,
  // arrays other than the exact empty dash array, and ambiguous token boundaries.
  if(!/^[\x09\x0a\x0c\x0d\x20-\x7e]*$/.test(content))fail('非対応の文字');
  const tokens=[];
@@ -36,10 +37,10 @@ function parse(content){
  while(i<tokens.length){
   const start=tokens[i].index;
   if(tokens[i++][0]!=='q')fail('独立したq/Q描画ブロックではない');
-  let tx=0,ty=0,points=[],closed=false,rect=null,paint=null,repeatMove=false;
+  let tx=0,ty=0,sx=1,sy=1,scaled=false,points=[],closed=false,rect=null,paint=null,repeatMove=false,image=false;
   while(i<tokens.length){
    const args=[];
-   while(i<tokens.length&&(numeric.test(tokens[i][0])||tokens[i][0]==='[]')){
+   while(i<tokens.length&&(numeric.test(tokens[i][0])||tokens[i][0]==='[]'||resourceName.test(tokens[i][0]))){
     args.push(tokens[i++][0]);if(args.length>6)fail('オペランド数');
    }
    if(i===tokens.length)fail('未完了の描画命令');
@@ -47,7 +48,9 @@ function parse(content){
    if(op==='Q'){
     if(args.length||!paint)fail('不完全な描画ブロック');
     let kind,box;
-    if(rect){kind='rectangle';box=rect}
+    if(image){kind='image';box=[0,0,1,1]}
+    else if(scaled)fail('ベクターパスの拡大縮小');
+    else if(rect){kind='rectangle';box=rect}
     else if(points.length===2&&!closed&&paint==='S'&&!same(points[0],points[1])){
      kind='line';box=[Math.min(points[0][0],points[1][0]),Math.min(points[0][1],points[1][1]),Math.max(points[0][0],points[1][0]),Math.max(points[0][1],points[1][1])];
     }else if(points.length===4&&closed){
@@ -55,7 +58,7 @@ function parse(content){
      if(xs.length!==2||ys.length!==2||new Set(points.map(p=>p.join(','))).size!==4||!points.every((p,j)=>{const n=points[(j+1)%4];return (p[0]===n[0])!==(p[1]===n[1])}))fail('矩形以外の複合パス');
      kind='rectangle';box=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];
     }else fail('単純線・矩形以外');
-    box=box.map((n,j)=>n+(j%2?ty:tx));if(!box.every(usable))fail('座標範囲');
+    box=box.map((n,j)=>j%2?n*sy+ty:n*sx+tx);if(!box.every(usable)||image&&(box[2]<=box[0]||box[3]<=box[1]))fail('座標範囲');
     result.push({id:'path-'+result.length,kind,paint,bounds:box,start,end:token.index+1});
     break;
    }
@@ -69,8 +72,14 @@ function parse(content){
    }else if(!started&&op==='d'){
     if(args.length!==2||args[0]!=='[]'||!numberArgs(args.slice(1),1)||Number(args[1])!==0)fail('破線');
    }else if(!started&&op==='cm'){
-    if(!numberArgs(args,6)||args.slice(0,4).map(Number).join(',')!=='1,0,0,1')fail('平行移動以外の変換');
-    tx+=Number(args[4]);ty+=Number(args[5]);if(!usable(tx)||!usable(ty))fail('変換範囲');
+    if(!numberArgs(args,6))fail('変換指定');
+    const [a,b,c,d,e,f]=point(args);
+    if(b||c||a<=0||d<=0)fail('回転・反転・せん断変換');
+    // PDF post-multiplies CTM: an existing scale also scales later offsets.
+    tx+=sx*e;ty+=sy*f;sx*=a;sy*=d;scaled||=a!==1||d!==1;
+    if(![tx,ty,sx,sy].every(usable)||sx<=0||sy<=0)fail('変換範囲');
+   }else if(op==='Do'&&!started&&args.length===1&&resourceName.test(args[0])){
+    resolveImage(args[0].slice(1));image=true;paint='image';
    }else if(op==='m'&&!rect&&!closed&&numberArgs(args,2)){
     const p=point(args);
     if(points.length===0)points.push(p);
@@ -89,6 +98,17 @@ function parse(content){
  }
  return result;
 }
+function imageResolver(page){
+ return key=>{
+  const resources=page.node.Resources(),objects=resources?.lookupMaybe(name('XObject'),PDFDict);
+  const image=objects?.lookup(name(key));
+  if(!(image instanceof PDFRawStream)||image.dict.lookup(name('Subtype'))!==name('Image'))fail('画像以外のXObjectまたは参照なし');
+  const dict=image.dict,w=dict.lookupMaybe(name('Width'),PDFNumber)?.asNumber(),h=dict.lookupMaybe(name('Height'),PDFNumber)?.asNumber();
+  if(!Number.isSafeInteger(w)||w<=0||!Number.isSafeInteger(h)||h<=0)fail('画像寸法');
+  if(dict.has(name('ImageMask'))&&dict.lookup(name('ImageMask'))!==PDFBool.False)fail('画像マスク');
+  if(['OC','Alternates','OPI'].some(k=>dict.has(name(k))))fail('特殊な画像属性');
+ };
+}
 async function open(bytes,pageNumber){
  if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>MAX_SOURCE)fail('原本容量');
  if(!Number.isSafeInteger(pageNumber)||pageNumber<1)fail('ページ番号');
@@ -100,8 +120,8 @@ async function open(bytes,pageNumber){
  let stream=page.node.Contents();
  if(stream instanceof PDFArray){if(stream.size()!==1)fail('複数コンテンツストリーム');stream=stream.lookup(0)}
  if(!stream)fail('空ページ');
- const content=await decode(stream),paths=parse(content);
- return {sourceHash,doc,page,content,paths};
+ const content=await decode(stream),resolveImage=imageResolver(page),paths=parse(content,resolveImage);
+ return {sourceHash,doc,page,content,paths,resolveImage};
 }
 const publicPaths=paths=>paths.map(({start,end,...candidate})=>candidate);
 export async function inspectSimplePaths(bytes,pageNumber){
@@ -125,7 +145,7 @@ export async function editSimplePath(bytes,{pageNumber,sourceHash,id,action,dx=0
  const edited=state.content.slice(0,target.start)+replacement+state.content.slice(target.end);
  // Revalidate the complete result, and replace only this page's reference.
  // Do not rewrite a stream in place: it may be referenced by another page.
- parse(edited);
+ parse(edited,state.resolveImage);
  const stream=state.doc.context.flateStream(new TextEncoder().encode(edited));
  state.page.node.set(name('Contents'),state.doc.context.register(stream));
  return state.doc.save({updateFieldAppearances:false});

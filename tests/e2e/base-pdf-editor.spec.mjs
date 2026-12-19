@@ -60,3 +60,24 @@ test('unsupported mixed PDF disables all edits and leaves normal note usable',as
  for(const id of ['basePDFPath','basePDFMove','basePDFDelete','basePDFReset','basePDFDownload'])await expect(page.locator('#'+id)).toBeDisabled();
  await closeTrial(page);expect(await saveNote(page)).toEqual(before);
 });
+
+test('trial selects and edits individual placements of an image without replacing the note source',async({page})=>{
+ const doc=await PDFDocument.create(),p=doc.addPage([240,200]),image=await doc.embedPng('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAANSURBVAiZY/jPwPAfAAUAAf+rzjaJAAAAAElFTkSuQmCC');
+ p.drawRectangle({x:10,y:10,width:20,height:20});
+ p.drawImage(image,{x:40,y:40,width:30,height:30});
+ p.drawImage(image,{x:130,y:40,width:20,height:20});
+ const bytes=Buffer.from(await doc.save());
+ await page.goto('/');await expandEditorPanels(page);await importPDF(page,bytes);const before=await saveNote(page);
+ await openTrial(page);await expect(page.locator('#basePDFStatus')).toContainText('編集候補 3 件');
+ await expect(page.locator('#basePDFPath option[value="path-1"]')).toContainText('画像');
+ await page.locator('#basePDFPath').selectOption('path-1');
+ await page.locator('#basePDFMoveX').fill('50');await page.locator('#basePDFMove').click();
+ await expect(page.locator('#basePDFStatus')).toContainText('試験編集済み',{timeout:60000});
+ await page.locator('#basePDFPath').selectOption('path-2');await page.locator('#basePDFDelete').click();
+ await expect(page.locator('#basePDFStatus')).toContainText('編集候補 2 件',{timeout:60000});
+ const pending=page.waitForEvent('download');await page.locator('#basePDFDownload').click();
+ const output=new Uint8Array(await readFile(await(await pending).path()));
+ expect((await inspectSimplePaths(output,1)).paths.map(p=>[p.kind,p.bounds])).toEqual([['rectangle',[10,10,30,30]],['image',[90,40,120,70]]]);
+ await page.locator('#basePDFReset').click();await expect(page.locator('#basePDFStatus')).toContainText('編集候補 3 件',{timeout:60000});
+ await closeTrial(page);expect(await saveNote(page)).toEqual(before);
+});
