@@ -36,8 +36,8 @@ test('group at edge preserves relative positions; ungroup and alignment',async({
 });
 test('legacy JSON without anchors round trips including extension metadata',async({page})=>{
  const p=project();p.extension={dummy:true};await load(page,p);expect(await saved(page)).toEqual(p);
- await page.locator('#layers button.layer').click();await page.locator('#pAnchorX').selectOption('right');await page.locator('#pAnchorY').selectOption('bottom');
- await settingsControl(page,'#preset').selectOption('768,1024');let e=(await saved(page)).screens[0].elements[0];expect([e.x,e.y]).toEqual([376,149]);
+ await page.locator('#layers button.layer').click();for(const id of ['pAnchorX','pAnchorY','pCss','pLink','autoLayoutOn'])await expect(page.locator('#'+id)).toHaveCount(0);
+ await settingsControl(page,'#preset').selectOption('768,1024');let e=(await saved(page)).screens[0].elements[0];expect([e.x,e.y]).toEqual([20,40]);
  await page.locator('#undo').click();expect((await saved(page)).width).toBe(412);
 });
 test('invalid import leaves current project intact',async({page})=>{
@@ -45,19 +45,19 @@ test('invalid import leaves current project intact',async({page})=>{
  const dialog=page.waitForEvent('dialog');await load(page,bad);await (await dialog).accept();expect(await saved(page)).toEqual(before);
 });
 test('screen editing, copy/paste, order and links in exported HTML',async({page})=>{
- await load(page,project());await page.locator('#duplicateScreen').click();await expect(page.locator('#screens .screenrow')).toHaveCount(2);
+ const p=project();p.screens[0].elements[0].link='s1';await load(page,p);await page.locator('#duplicateScreen').click();await expect(page.locator('#screens .screenrow')).toHaveCount(2);
  await page.locator('#layers button.layer').click();await page.keyboard.press('Control+c');await page.keyboard.press('Control+v');await expect(page.locator('.element')).toHaveCount(2);
- await page.locator('#layerDown').click();await page.locator('#pLink').selectOption('s1');
- const html=await download(page,'#exportHtml');await page.setContent(html);await page.locator('nav button').nth(1).click();await expect(page.locator('.screen.visible')).toHaveCount(1);await page.locator('.screen.visible .item[data-link]').click({position:{x:95,y:30}});await expect(page.locator('#s1')).toHaveClass('screen visible');
+ await page.locator('#layerDown').click();
+ const html=await download(page,'#exportHtml');await page.setContent(html);await page.locator('nav button').nth(1).click();await expect(page.locator('.screen.visible')).toHaveCount(1);await page.locator('.screen.visible .item[data-link]').first().click({position:{x:95,y:30}});await expect(page.locator('#s1')).toHaveClass('screen visible');
 });
 test('export escapes arbitrary screen IDs and sandboxes HTML',async({page})=>{
  const p=project();p.screens[0].id="x'\"><img src=x onerror=window.injected=1>";p.screens[0].elements[0].type='html';p.screens[0].elements[0].text='<script>parent.injected=1</script>';
  await load(page,p);const html=await download(page,'#exportHtml');await page.setContent(html);await page.locator('nav button').click();await expect(page.locator('.screen.visible')).toHaveCount(1);expect(await page.evaluate(()=>window.injected)).toBeUndefined();await expect(page.locator('iframe')).toHaveAttribute('sandbox','');
 });
-test('grid, zoom, overflow audit, stretch constraints and screenshot',async({page},testInfo)=>{
+test('grid, zoom, overflow audit, fixed coordinates and screenshot',async({page},testInfo)=>{
  await load(page,project());await settingsControl(page,'#gridOn').check();await expect(page.locator('#device')).toHaveCSS('background-size','8px 8px');
- await page.locator('#layers button.layer').click();await page.locator('#pAnchorX').selectOption('stretch');await page.locator('#pAnchorY').selectOption('center');await settingsControl(page,'#preset').selectOption('768,1024');
- const e=(await saved(page)).screens[0].elements[0];expect([e.w,e.y]).toEqual([456,95]);
+ await page.locator('#layers button.layer').click();await settingsControl(page,'#preset').selectOption('768,1024');
+ const e=(await saved(page)).screens[0].elements[0];expect([e.w,e.y]).toEqual([100,40]);
  await page.locator('#pX').fill('-10');await expect(page.locator('#layoutAudit')).toContainText('画面外の部品 1 件');await settingsControl(page,'#fitZoom').click();
  await page.screenshot({path:testInfo.outputPath('editor.png'),fullPage:true});
 });
@@ -82,13 +82,13 @@ test('ungrouped multiple selection drags together and undoes once',async({page})
 test('smart guides snap within six pixels and clear on release',async({page})=>{
  await load(page,project());await move(page,page.locator('.element'),-16,30);expect((await saved(page)).screens[0].elements[0].x).toBe(0);await expect(page.locator('.guide')).toHaveCount(0);
 });
-test('all constraint modes across screens; disabling constraints preserves geometry',async({page})=>{
+test('legacy constraints across screens are retained but never move annotations during resize',async({page})=>{
  const p=project(['left','center','right','stretch'].map((a,i)=>({...element('e'+i,20),anchorX:a,anchorY:['top','center','bottom','stretch'][i]})));
- p.screens.push({id:'s2',name:'ダミー2',elements:[{...element('other'),anchorX:'right',anchorY:'bottom'}]});await load(page,p);
+ p.screens[0].elements[0].x=20.25;p.screens[0].elements[0].css='border:1px solid #ddd';p.screens.push({id:'s2',name:'ダミー2',elements:[{...element('other'),anchorX:'right',anchorY:'bottom'}]});await load(page,p);
  await settingsControl(page,'#preset').selectOption('430,932');const result=await saved(page);
- expect(result.screens[0].elements.map(e=>[e.x,e.y,e.w,e.h])).toEqual([[20,40,100,48],[29,49,100,48],[38,57,100,48],[20,40,118,65]]);
- expect(result.screens[1].elements[0].x).toBe(38);
- await settingsControl(page,'#autoLayoutOn').uncheck();await settingsControl(page,'#preset').selectOption('768,1024');expect((await saved(page)).screens).toEqual(result.screens);
+ expect(result.screens[0].elements).toEqual(p.screens[0].elements);
+ expect(result.screens[1].elements).toEqual(p.screens[1].elements);
+ await settingsControl(page,'#preset').selectOption('768,1024');expect((await saved(page)).screens).toEqual(result.screens);
 });
 test('screen add rename switch and last-screen deletion guard',async({page})=>{
  await page.locator('#newScreen').click();await expect(page.locator('#screens .screenrow')).toHaveCount(2);
@@ -102,7 +102,7 @@ test('local file launch supports import edit and JSON download',async({page})=>{
 });
 for(const [label,w,h] of [['A4 縦',794,1123],['A4 横',1123,794],['A3 縦',1123,1587],['A3 横',1587,1123]]){
  test(`${label} canvas fits, round trips and exports correct dimensions`,async({page})=>{
-  await load(page,project());await settingsControl(page,'#autoLayoutOn').uncheck();await settingsControl(page,'#preset').selectOption(`${w},${h}`);
+  await load(page,project());await settingsControl(page,'#preset').selectOption(`${w},${h}`);
   const p=await saved(page);expect([p.width,p.height,p.version]).toEqual([w,h,1]);expect(p.screens[0].elements).toEqual(project().screens[0].elements);
   const wrap=await page.locator('#deviceWrap').boundingBox(),work=await page.locator('#workspace').boundingBox();expect(wrap.width).toBeLessThan(work.width);expect(wrap.height).toBeLessThan(work.height);
   await settingsControl(page,'#applySize').click();expect((await saved(page)).width).toBe(w);

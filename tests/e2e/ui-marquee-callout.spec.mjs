@@ -23,7 +23,7 @@ test('settings dialog and toolbar use existing controls',async({page})=>{
  await expect(page.locator('#primaryToolbar #modeLabel')).toBeVisible();
  await page.locator('#quickSettingsPanel').click();
  await expect(page.locator('#screenSettingsDialog')).toBeVisible();
- for(const id of ['preset','canvasW','canvasH','applySize','fitZoom','importDocument','replaceBackground','bgVisible','bgLocked','bgOpacity','crosshairCursor','gridOn','gridSize','zoom','autoLayoutOn','pdfExportMode','pdfAuthor']){
+ for(const id of ['preset','canvasW','canvasH','applySize','fitZoom','importDocument','replaceBackground','bgVisible','bgLocked','bgOpacity','crosshairCursor','gridOn','gridSize','zoom','pdfExportMode','pdfAuthor']){
   await expect(page.locator('#screenSettingsDialog #'+id)).toBeVisible();
  }
  await expect(page.locator('#screenSettings > summary')).toBeHidden();
