@@ -1,4 +1,5 @@
 import {editSimplePath} from './pdf-simple-path-edit.mjs';
+import {decodePDFSource} from './pdf-binary.mjs';
 export const PDF_EDIT_HISTORY_LIMIT=20;
 const sha=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
 async function verify(bytes,hash){if(await sha(bytes)!==hash)throw Error('編集履歴の再現結果が一致しません');return bytes}
@@ -79,4 +80,11 @@ export function createPDFEditJournal({original,edit=editSimplePath,limit=PDF_EDI
   },install);
  }
  return Object.freeze({state,append,undo,redo,reset,serialize,restore});
+}
+
+// Resolve a single source at its saved cursor, including verification of the unused
+// redo branch. No state from the caller is mutated, and no edited bytes are persisted.
+export async function replaySavedPDFSource(source,saved){
+ const journal=createPDFEditJournal({original:()=>decodePDFSource(source)});
+ let bytes;await journal.restore(saved,candidate=>{bytes=candidate});return bytes;
 }
