@@ -135,3 +135,32 @@ test('trial undo redo restores exact downloaded bytes, returns to original and c
  await page.locator('#basePDFReset').click();await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 0 / 0',{timeout:60000});
  await closeTrial(page);expect(await saveNote(page)).toEqual(before);
 });
+
+test('saved trial journal survives JSON, ZIP and recovery with original PDF and redo branch intact',async({page})=>{
+ test.setTimeout(120000);
+ const bytes=await sample();await page.goto('/');await expandEditorPanels(page);await importPDF(page,bytes);const before=await saveNote(page);
+ await openTrial(page);
+ await page.locator('#basePDFPath').selectOption('path-1');await page.locator('#basePDFMoveX').fill('20');await page.locator('#basePDFMove').click();
+ await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 1 / 1');
+ const output=async()=>{const pending=page.waitForEvent('download');await page.locator('#basePDFDownload').click();return readFile(await(await pending).path())};
+ const moved=await output();
+ await page.locator('#basePDFPath').selectOption('path-0');await page.locator('#basePDFDelete').click();await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 2 / 2');
+ const deleted=await output();await page.locator('#basePDFUndo').click();await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 1 / 2');
+ await page.locator('#basePDFSaveHistory').click();await expect(page.locator('#basePDFStatus')).toContainText('編集履歴をノートに保存しました');await closeTrial(page);
+ const note=await saveNote(page),id=Object.keys(before.pdfSources)[0];
+ expect(note.pdfEditHistories[id].cursor).toBe(1);
+ const {pdfEditHistories,...unchanged}=note;expect(unchanged).toEqual(before);
+ await expect.poll(()=>page.evaluate(async()=>{const r=window.KaigiNoteRecovery,db=await r.openRecovery(indexedDB);try{return JSON.parse(await r.readLatest(db))?.pdfEditHistories}finally{db.close()}})).toEqual(pdfEditHistories);
+ const zp=page.waitForEvent('download');await clickToolbar(page.locator('#backupZip'));const zip=await readFile(await(await zp).path());
+ for(const file of [{name:'note.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(note))},{name:'note.zip',mimeType:'application/zip',buffer:zip}]){
+  await page.locator('#file').setInputFiles({name:'original.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(before))});await expect(page.locator('#file')).toHaveValue('');expect(await saveNote(page)).toEqual(before);
+  await page.locator('#file').setInputFiles(file);await expect(page.locator('#file')).toHaveValue('');expect(await saveNote(page)).toEqual(note);
+  await openTrial(page);await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 1 / 2');expect(await output()).toEqual(moved);await closeTrial(page);
+ }
+ await expect.poll(()=>page.evaluate(async()=>{const r=window.KaigiNoteRecovery,db=await r.openRecovery(indexedDB);try{return JSON.parse(await r.readLatest(db))?.pdfEditHistories}finally{db.close()}})).toEqual(pdfEditHistories);
+ await page.reload();await page.locator('#startupRestore').click();await expandEditorPanels(page);await openTrial(page);
+ expect(await output()).toEqual(moved);await page.locator('#basePDFRedo').click();await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 2 / 2');expect(await output()).toEqual(deleted);
+ await page.locator('#basePDFReset').click();await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 0 / 0');
+ await page.locator('#basePDFSaveHistory').click();await expect(page.locator('#basePDFStatus')).toContainText('編集履歴をノートに保存しました');await closeTrial(page);
+ expect(await saveNote(page)).toEqual(before);
+});
