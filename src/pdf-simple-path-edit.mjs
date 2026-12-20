@@ -1,6 +1,6 @@
 // Experimental conservative, page-local content-stream rewrite.
 // Every unsupported construct fails closed; trial UI uses a separate copy.
-import {PDFDocument,PDFName,PDFArray,PDFRawStream,PDFDict,PDFNumber,PDFBool} from 'pdf-lib';
+import {PDFDocument,PDFName,PDFArray,PDFRawStream,PDFDict,PDFNumber,PDFBool,StandardFonts,StandardFontEmbedder} from 'pdf-lib';
 const name=PDFName.of,MAX_SOURCE=50*1024*1024,MAX_STREAM=4*1024*1024,MAX_TOKENS=100000,MAX_COORD=1e6;
 const fail=reason=>{throw Error('PDF直接編集対象外: '+reason)};
 const numeric=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
@@ -25,8 +25,11 @@ async function decode(stream){
  return new TextDecoder('utf-8',{ignoreBOM:true}).decode(await new Blob(chunks).arrayBuffer());
 }
 const resourceName=/^\/[A-Za-z0-9_.-]+$/;
-function parse(content,resolveImage){
- // Deliberately reject comments, non-ASCII, inline images, strings, arbitrary names,
+const asciiText=/^[\x20-\x7e]{1,500}$(?![\s\S])/;
+const hexToken=/^<(?:[0-9a-fA-F]{2}){1,500}>$/;
+const standardFonts=new Set(Object.values(StandardFonts).filter(f=>!['Symbol','ZapfDingbats'].includes(f)));
+function parse(content,resolveImage,resolveFont){
+ // Deliberately reject comments, non-ASCII, inline images, literal strings, arbitrary names,
  // arrays other than the exact empty dash array, and ambiguous token boundaries.
  if(!/^[\x09\x0a\x0c\x0d\x20-\x7e]*$/.test(content))fail('非対応の文字');
  const tokens=[];
@@ -37,7 +40,7 @@ function parse(content,resolveImage){
  while(i<tokens.length){
   const start=tokens[i].index;
   if(tokens[i++][0]!=='q')fail('独立したq/Q描画ブロックではない');
-  let tx=0,ty=0,sx=1,sy=1,scaled=false,points=[],closed=false,rect=null,paint=null,repeatMove=false,image=false;
+  let tx=0,ty=0,sx=1,sy=1,scaled=false,points=[],closed=false,rect=null,paint=null,repeatMove=false,image=false,text=null;
   while(i<tokens.length){
    const args=[];
    while(i<tokens.length&&(numeric.test(tokens[i][0])||tokens[i][0]==='[]'||resourceName.test(tokens[i][0]))){
@@ -49,6 +52,7 @@ function parse(content,resolveImage){
     if(args.length||!paint)fail('不完全な描画ブロック');
     let kind,box;
     if(image){kind='image';box=[0,0,1,1]}
+    else if(text){kind='text';box=text.bounds}
     else if(scaled)fail('ベクターパスの拡大縮小');
     else if(rect){kind='rectangle';box=rect}
     else if(points.length===2&&!closed&&paint==='S'&&!same(points[0],points[1])){
@@ -59,7 +63,7 @@ function parse(content,resolveImage){
      kind='rectangle';box=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];
     }else fail('単純線・矩形以外');
     box=box.map((n,j)=>j%2?n*sy+ty:n*sx+tx);if(!box.every(usable)||image&&(box[2]<=box[0]||box[3]<=box[1]))fail('座標範囲');
-    result.push({id:'path-'+result.length,kind,paint,bounds:box,start,end:token.index+1});
+    result.push({id:'path-'+result.length,kind,paint,bounds:box,start,end:token.index+1,...(text?{text:text.value,textStart:text.start,textEnd:text.end}:{})});
     break;
    }
    if(paint)fail('描画後に追加命令');
@@ -78,6 +82,26 @@ function parse(content,resolveImage){
     // PDF post-multiplies CTM: an existing scale also scales later offsets.
     tx+=sx*e;ty+=sy*f;sx*=a;sy*=d;scaled||=a!==1||d!==1;
     if(![tx,ty,sx,sy].every(usable)||sx<=0||sy<=0)fail('変換範囲');
+   }else if(op==='BT'&&!started&&!scaled&&!args.length){
+    // Exactly one independently drawn text run: no text state inheritance,
+    // kerning arrays, custom encodings, clipping, rotated text or font substitution.
+    const take=()=>{if(i>=tokens.length)fail('未完了テキスト');return tokens[i++]};
+    const expect=word=>{if(take()[0]!==word)fail('未対応のテキスト命令')};
+    const numbers=n=>{const a=Array.from({length:n},()=>take()[0]);if(!numberArgs(a,n))fail('テキスト数値');return point(a)};
+    const rgb=numbers(3);if(rgb.some(n=>n<0||n>1))fail('テキスト色');expect('rg');
+    const key=take()[0];if(!resourceName.test(key))fail('フォント参照');
+    const font=resolveFont(key.slice(1)),[size]=numbers(1);if(size<=0||size>1000)fail('フォントサイズ');expect('Tf');
+    numbers(1);expect('TL');
+    const [a,b,c,d,x,y]=numbers(6);if(a!==1||b||c||d!==1)fail('文字の回転・変形');expect('Tm');
+    const str=take(),hex=str[0];if(!hexToken.test(hex))fail('文字コード');
+    const value=hex.slice(1,-1).match(/../g).map(h=>String.fromCharCode(parseInt(h,16))).join('');
+    if(!asciiText.test(value)||!value.trim())fail('ASCII印字文字のみ');
+    expect('Tj');expect('T*');expect('ET');
+    // Tj has no kerning array: sum individual advance widths. The selection
+    // boundary is a font-metrics approximation, not a glyph outline.
+    const width=Array.from(value,c=>font.widthOfTextAtSize(c,size)).reduce((a,b)=>a+b,0);
+    const ascent=font.heightOfFontAtSize(size,{descender:false}),height=font.heightOfFontAtSize(size);
+    text={value,start:str.index,end:str.index+hex.length,bounds:[x,y+ascent-height,x+width,y+ascent]};paint='text';
    }else if(op==='Do'&&!started&&args.length===1&&resourceName.test(args[0])){
     resolveImage(args[0].slice(1));image=true;paint='image';
    }else if(op==='m'&&!rect&&!closed&&numberArgs(args,2)){
@@ -109,6 +133,15 @@ function imageResolver(page){
   if(['OC','Alternates','OPI'].some(k=>dict.has(name(k))))fail('特殊な画像属性');
  };
 }
+function fontResolver(page){
+ return key=>{
+  const fonts=page.node.Resources()?.lookupMaybe(name('Font'),PDFDict),font=fonts?.lookup(name(key));
+  if(!(font instanceof PDFDict)||font.lookup(name('Type'))!==name('Font')||font.lookup(name('Subtype'))!==name('Type1')||font.lookup(name('Encoding'))!==name('WinAnsiEncoding'))fail('標準欧文フォント以外');
+  if(font.keys().some(k=>!['Type','Subtype','BaseFont','Encoding'].includes(k.decodeText())))fail('カスタムフォント属性');
+  const base=font.lookup(name('BaseFont'));if(!(base instanceof PDFName)||!standardFonts.has(base.decodeText()))fail('標準欧文フォント以外');
+  return StandardFontEmbedder.for(base.decodeText());
+ };
+}
 async function open(bytes,pageNumber){
  if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>MAX_SOURCE)fail('原本容量');
  if(!Number.isSafeInteger(pageNumber)||pageNumber<1)fail('ページ番号');
@@ -120,16 +153,16 @@ async function open(bytes,pageNumber){
  let stream=page.node.Contents();
  if(stream instanceof PDFArray){if(stream.size()!==1)fail('複数コンテンツストリーム');stream=stream.lookup(0)}
  if(!stream)fail('空ページ');
- const content=await decode(stream),resolveImage=imageResolver(page),paths=parse(content,resolveImage);
- return {sourceHash,doc,page,content,paths,resolveImage};
+ const content=await decode(stream),resolveImage=imageResolver(page),resolveFont=fontResolver(page),paths=parse(content,resolveImage,resolveFont);
+ return {sourceHash,doc,page,content,paths,resolveImage,resolveFont};
 }
-const publicPaths=paths=>paths.map(({start,end,...candidate})=>candidate);
+const publicPaths=paths=>paths.map(({start,end,textStart,textEnd,...candidate})=>candidate);
 export async function inspectSimplePaths(bytes,pageNumber){
  const {sourceHash,paths}=await open(bytes,pageNumber);
  return {sourceHash,pageNumber,paths:publicPaths(paths)};
 }
-export async function editSimplePath(bytes,{pageNumber,sourceHash,id,action,dx=0,dy=0}){
- if(!['delete','move'].includes(action)||!usable(dx)||!usable(dy))fail('編集指定');
+export async function editSimplePath(bytes,{pageNumber,sourceHash,id,action,dx=0,dy=0,text}){
+ if(!['delete','move','replaceText'].includes(action)||!usable(dx)||!usable(dy))fail('編集指定');
  const state=await open(bytes,pageNumber);
  if(state.sourceHash!==sourceHash)fail('原本が検査時と異なる');
  const target=state.paths.find(p=>p.id===id);if(!target)fail('対象ID');
@@ -142,10 +175,15 @@ export async function editSimplePath(bytes,{pageNumber,sourceHash,id,action,dx=0
   if(Number(x)!==dx||Number(y)!==dy)fail('移動の精度は小数6桁まで');
   replacement='q\n1 0 0 1 '+x+' '+y+' cm\n'+state.content.slice(target.start+1,target.end);
  }
+ if(action==='replaceText'){
+  if(target.kind!=='text'||typeof text!=='string'||!asciiText.test(text)||!text.trim())fail('文字変更はASCII印字文字1〜500文字のみ');
+  const hex='<'+Array.from(text,c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('').toUpperCase()+'>';
+  replacement=state.content.slice(target.start,target.textStart)+hex+state.content.slice(target.textEnd,target.end);
+ }
  const edited=state.content.slice(0,target.start)+replacement+state.content.slice(target.end);
  // Revalidate the complete result, and replace only this page's reference.
  // Do not rewrite a stream in place: it may be referenced by another page.
- parse(edited,state.resolveImage);
+ parse(edited,state.resolveImage,state.resolveFont);
  const stream=state.doc.context.flateStream(new TextEncoder().encode(edited));
  state.page.node.set(name('Contents'),state.doc.context.register(stream));
  return state.doc.save({updateFieldAppearances:false});

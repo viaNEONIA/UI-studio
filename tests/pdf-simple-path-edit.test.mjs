@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {gunzipSync} from 'node:zlib';
+import {alignedFontkit} from '../src/pdf-fontkit.mjs';
 import {PDFDocument,PDFName,PDFArray,PDFRawStream,PDFDict,PDFBool,PDFString,degrees,rgb,decodePDFRawStream,StandardFonts} from 'pdf-lib';
 import {getDocument,AnnotationMode} from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {inspectSimplePaths,editSimplePath} from '../src/pdf-simple-path-edit.mjs';
@@ -15,7 +18,7 @@ async function fixture({raw=content,rotate=false,annotation=false,shared=true}={
  return doc.save();
 }
 async function pixels(bytes,pageNumber){
- const task=getDocument({data:bytes.slice(),isEvalSupported:false});
+ const task=getDocument({data:bytes.slice(),isEvalSupported:false,useSystemFonts:false,standardFontDataUrl:process.cwd()+'/node_modules/pdfjs-dist/standard_fonts/'});
  try{
   const doc=await task.promise,p=await doc.getPage(pageNumber),viewport=p.getViewport({scale:1});
   const {canvas,context}=doc.canvasFactory.create(viewport.width,viewport.height);
@@ -66,12 +69,12 @@ test('page crop, rotation and previous annotations are retained; line move suppo
  assert.equal(dict.get(name('Subtype')).toString(),'/Text');assert.equal(dict.get(name('Contents')).toString(),'(Test)');
  assert.deepEqual((await inspectSimplePaths(output,1)).paths[2].bounds,[9.75,160.125,109.75,160.125]);
 });
-test('actual pdf-lib line and rectangle operators are supported; text on selected page is rejected',async()=>{
+test('actual pdf-lib line and rectangle operators are supported; rotated text on selected page is rejected',async()=>{
  const doc=await PDFDocument.create(),p=doc.addPage([240,200]);
  p.drawLine({start:{x:10,y:20},end:{x:30,y:40},thickness:1,color:rgb(0,0,0)});
  p.drawRectangle({x:50,y:60,width:20,height:30,color:rgb(1,0,0)});
  const source=await doc.save();assert.deepEqual((await inspectSimplePaths(source,1)).paths.map(p=>p.bounds),[[10,20,30,40],[50,60,70,90]]);
- const textDoc=await PDFDocument.create(),textPage=textDoc.addPage([240,200]);textPage.drawLine({start:{x:10,y:20},end:{x:30,y:40}});textPage.drawText('text',{font:await textDoc.embedFont(StandardFonts.Helvetica),x:20,y:100});await assert.rejects(inspectSimplePaths(await textDoc.save(),1),/対象外/);
+ const textDoc=await PDFDocument.create(),textPage=textDoc.addPage([240,200]);textPage.drawLine({start:{x:10,y:20},end:{x:30,y:40}});textPage.drawText('text',{font:await textDoc.embedFont(StandardFonts.Helvetica),x:20,y:100,rotate:degrees(90)});await assert.rejects(inspectSimplePaths(await textDoc.save(),1),/対象外/);
 });
 test('reject unsupported operators, non-isolated paths, stale fingerprint, invalid moves and multi-stream pages',async()=>{
  for(const raw of ['10 10 m 20 20 l S','q 1 0 0 1 0 0 cm 0 0 m 1 1 l S Q Q','q 0 0 5 5 re W n Q','q 2 0 0 2 0 0 cm 0 0 5 5 re f Q','q /Im0 Do Q','q 0 0 m 1 1 l 2 3 l S Q','q 0 0 5 5 re f Q % comment','q 0 0 5 5 re f Q\nq BT ET Q','q 0 0 5 5 re f Q\nq 0 0 5 5 re Q']){
@@ -139,4 +142,44 @@ test('image transform composes prior scale with later translation; unsupported f
  await assert.rejects(inspectSimplePaths(await f.save(),2),/画像以外のXObject/);
  const rot=await PDFDocument.create(),rp=rot.addPage([200,200]),img=await rot.embedPng(redPNG);rp.drawImage(img,{x:20,y:20,width:30,height:40,rotate:degrees(90)});
  await assert.rejects(inspectSimplePaths(await rot.save(),1),/対象外/);
+});
+
+async function strings(bytes,pageNumber){
+ const task=getDocument({data:Uint8Array.from(bytes),isEvalSupported:false,useSystemFonts:false,standardFontDataUrl:process.cwd()+'/node_modules/pdfjs-dist/standard_fonts/'});
+ try{const doc=await task.promise,page=await doc.getPage(pageNumber);return (await page.getTextContent()).items.filter(i=>i.str).map(i=>({str:i.str,transform:i.transform}))}finally{await task.destroy()}
+}
+async function textFixture(){
+ const doc=await PDFDocument.create(),p=doc.addPage([300,200]),other=doc.addPage([300,200]),font=await doc.embedFont(StandardFonts.Helvetica);
+ p.drawRectangle({x:5,y:5,width:10,height:10});p.drawText('OLD 123',{x:30,y:70,size:12,font});p.drawText('Keep',{x:150,y:110,size:12,font});
+ other.drawText('Shared font',{x:20,y:80,size:12,font});return doc.save();
+}
+test('standard ASCII text run replacement, movement and deletion preserve other text and source bytes',async()=>{
+ const source=await textFixture(),original=hash(source),initial=await inspectSimplePaths(source,1);
+ assert.deepEqual(initial.paths.map(p=>p.kind),['rectangle','text','text']);assert.equal(initial.paths[1].text,'OLD 123');
+ const updated=await edited(source,'path-1','replaceText',{text:'NEW (456) / #'});
+ const beforePixels=await pixels(source,1),updatedPixels=await pixels(updated,1);
+ assert.notEqual(hash(beforePixels.data),hash(updatedPixels.data));unchangedOutside(beforePixels,updatedPixels,[[25,110,160,150]]);
+ const texts=await strings(updated,1);assert.deepEqual(texts.map(t=>t.str),['NEW (456) / #','Keep']);
+ assert.deepEqual(texts[0].transform,[12,0,0,12,30,70]);
+ const moved=await edited(updated,'path-1','move',{dx:10,dy:20});
+ const after=await strings(moved,1);assert.deepEqual(after[0].transform,[12,0,0,12,40,90]);assert.deepEqual(after[1],texts[1]);
+ const removed=await edited(moved,'path-1','delete');assert.deepEqual((await strings(removed,1)).map(t=>t.str),['Keep']);
+ assert.deepEqual(await strings(removed,2),await strings(source,2));assert.equal(hash(source),original);
+ assert.deepEqual((await inspectSimplePaths(removed,1)).paths.map(p=>p.kind),['rectangle','text']);
+});
+test('text replacement refuses non-ASCII, empty, overlong and non-text targets; altered font encoding or metrics are refused',async()=>{
+ const source=await textFixture();
+ for(const text of ['日本語','', ' ', 'abc\n','A'.repeat(501)])await assert.rejects(edited(source,'path-1','replaceText',{text}),/ASCII/);
+ await assert.rejects(edited(source,'path-0','replaceText',{text:'abc'}),/ASCII/);
+ for(const [key,value] of [['Encoding',name('MacRomanEncoding')],['ToUnicode',name('Unexpected')],['BaseFont',name('UnknownFont')]]){
+  const doc=await PDFDocument.load(source),fonts=doc.getPage(0).node.Resources().lookup(name('Font'),PDFDict),font=fonts.lookup(fonts.keys()[0],PDFDict);
+  font.set(name(key),value);await assert.rejects(inspectSimplePaths(await doc.save(),1),/対象外/);
+ }
+});
+
+test('real embedded Japanese subset font is safely rejected rather than remapping glyphs',async()=>{
+ const doc=await PDFDocument.create(),page=doc.addPage([300,200]);doc.registerFontkit(alignedFontkit);
+ const font=await doc.embedFont(gunzipSync(readFileSync(new URL('../assets/KaigiNoteSansJP.ttf.gz',import.meta.url))),{subset:true});
+ page.drawText('照明 φ 確認',{x:20,y:100,size:12,font});const bytes=await doc.save(),original=hash(bytes);
+ await assert.rejects(inspectSimplePaths(bytes,1),/標準欧文フォント以外/);assert.equal(hash(bytes),original);
 });
