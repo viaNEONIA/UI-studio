@@ -67,7 +67,7 @@ test('repository root HTML initializes all basic toolbar handlers without a buil
  await page.locator('#meetingMode').click();await expect(page.locator('aside.left')).toBeHidden();await page.locator('#meetingMode').click();await expect(page.locator('aside.left')).toBeVisible();expect(errors).toEqual([]);
 });
 test('unbuilt root HTML explains unavailable PDF features and keeps controls responsive',async({page})=>{
- const {pathToFileURL}=await import('node:url');await page.goto(pathToFileURL(process.cwd()+'/index.html').href);await expandEditorPanels(page);await expect(page.locator('#exportPdf')).toBeDisabled();await expect(page.locator('#exportPptx')).toBeDisabled();const before=await saved(page);
+ const {pathToFileURL}=await import('node:url');await page.goto(pathToFileURL(process.cwd()+'/index.html').href);await expandEditorPanels(page);await expect(page.locator('#exportPdf')).toBeDisabled();await expect(page.locator('#exportPptx')).toHaveCount(0);const before=await saved(page);
  await page.locator('#documentFile').setInputFiles({name:'test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4')});await expect(page.locator('#meetingStatus')).toContainText('PDF取込にはビルド済み');expect(await saved(page)).toEqual(before);await page.locator('#handTool').click();await expect(page.locator('#handTool')).toHaveAttribute('aria-pressed','true');
 });
 

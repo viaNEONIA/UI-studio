@@ -4,7 +4,7 @@
 - `src/styles/`: 基本CSSと改良UI CSS。開発時は外部参照、配布時は埋め込み。
 - `src/editor/`: 設定UI、範囲選択、回転、描画補助表示、補助線、レイヤー、プロパティ表示、復旧DB、保存、読込の10モジュール。明示的な引数で編集状態や操作を受け取る。
 - `scripts/inline-editor-scripts.mjs`: モジュール一覧・順序を検証し単独HTMLへ埋め込む。欠落・重複・順序不一致はエラー。
-- `src/meeting-tools.mjs`: PDF背景処理、html2canvasによるページ合成、ベクターPDF・PptxGenJSによる出力、旧HTML資料メタデータの検証・保持、ZIP等の公開API。旧資料の互換処理は `src/legacy-html-data.mjs` に分離。jsPDFはテストデータ生成専用で、製品バンドルには含めない。
+- `src/meeting-tools.mjs`: PDF背景処理、html2canvasによるページ合成、ベクターPDFによる出力、旧HTML資料メタデータの検証・保持、ZIP等の公開API。旧資料の互換処理は `src/legacy-html-data.mjs` に分離。jsPDFはテストデータ生成専用で、製品バンドルには含めない。
 - `src/pdf-background.mjs`: PDF.jsの取込と再描画、1文書の解析キャッシュ、キャンセル可能な直列描画キュー。
 - `src/pdf-render-plan.mjs`: ページの配置・表示領域・倍率から描画範囲と解像度を計算。最大8192px/辺・約840万画素に制限。
 - `scripts/build.mjs`: esbuildでライブラリとPDF標準フォント/CMap/画像デコーダをまとめ、単独ファイルの`dist/index.html`を生成。第三者ライセンス表示も生成。
@@ -27,9 +27,9 @@ PDFの元バイト列はプロジェクトの任意フィールド `pdfSources` 
 
 ## 出力
 
-HTMLは背景と既存の要素を同梱したページ切替プレビュー。PNG/PPTXは全画面を画像として合成する。PDFは `pdf-vector-core.mjs` で元PDFページをForm XObjectとして保持し、通常の文字・線・図形をベクターで重ねる。`pdf-vector-export.mjs` はDOMから文字位置とSVGパスを取得し、複雑なUI部品のみ部品単位の透過PNGにする。元PDFのCropBoxと90度単位の回転、透明グループ、ページ内のクリップを処理する。日本語フォントは同梱TrueType（gzip）を展開し、使用した字形だけを文書共通のサブセットとして埋め込む。同一画像データはPDF文書単位のキャッシュで共有する。`pdf-fontkit.mjs` は固定依存fontkit 1.1.1の短いlocaテーブルで奇数長の字形が破損する問題を避けるため、TrueTypeサブセットの各glyfレコードを偶数バイト境界へ整列する。CFF/WOFFのサブセットは互換性検証で文字欠落を認めたため採用しない。注釈とリンクは `pdf-annotations.mjs` でコピーし、フォームは表示固定する。追加CSSと未収録文字は出力前に検査する。A4/A3は規定mmサイズを使い、その他は96px/inで換算する。PPTXは1画面1スライドの画像であり、内部要素を個別編集する出力ではない。
+HTMLは背景と既存の要素を同梱したページ切替プレビュー。PNGは現在のページ全体を画像として合成する。PDFは `pdf-vector-core.mjs` で元PDFページをForm XObjectとして保持し、通常の文字・線・図形をベクターで重ねる。`pdf-vector-export.mjs` はDOMから文字位置とSVGパスを取得し、複雑なUI部品のみ部品単位の透過PNGにする。元PDFのCropBoxと90度単位の回転、透明グループ、ページ内のクリップを処理する。日本語フォントは同梱TrueType（gzip）を展開し、使用した字形だけを文書共通のサブセットとして埋め込む。同一画像データはPDF文書単位のキャッシュで共有する。`pdf-fontkit.mjs` は固定依存fontkit 1.1.1の短いlocaテーブルで奇数長の字形が破損する問題を避けるため、TrueTypeサブセットの各glyfレコードを偶数バイト境界へ整列する。CFF/WOFFのサブセットは互換性検証で文字欠落を認めたため採用しない。注釈とリンクは `pdf-annotations.mjs` でコピーし、フォームは表示固定する。追加CSSと未収録文字は出力前に検査する。A4/A3は規定mmサイズを使い、その他は96px/inで換算する。
 
-HTML部品と外部URL画像を含むPDF/PPTX出力はエラーで中止する。追加CSSやフォント差など、ブラウザ上のすべての表現を完全に再現することは保証しない。
+HTML部品と外部URL画像を含むPDF/PNG出力はエラーで中止する。追加CSSやフォント差など、ブラウザ上のすべての表現を完全に再現することは保証しない。
 
 ## 復旧と失敗処理
 
@@ -42,7 +42,7 @@ IndexedDBへ800msの遅延で自動復旧データを保存する。前回デー
 
 作図中の点・固定位置・中央配置の基準点は `drawing` にのみ保持し、2点目またはEnterでの確定時に1回のスナップショットで保存モデルへ追加する。Backspaceは固定位置、作図点、中央配置の基準点の順に一段戻り、作図外ではUndoを行う。文字編集・IME・モーダル中は作図キーを適用しない。
 
-任意フィールド `screen.canvasWidth/canvasHeight` はページ固有の編集寸法、`text.textFit` は文字枠の自動調整、`box.corners` は4つの角の正規化座標を保持する。旧ファイルは従来の幅・高さと矩形を利用する。`page-geometry.mjs` は出力範囲を背景全体へ揃え、PDFは元の物理ページ寸法を使う。ベクター合成はページごとに座標変換とクリップを設定する。PPTXは共通スライド寸法のため縦横比を保って配置する。
+任意フィールド `screen.canvasWidth/canvasHeight` はページ固有の編集寸法、`text.textFit` は文字枠の自動調整、`box.corners` は4つの角の正規化座標を保持する。旧ファイルは従来の幅・高さと矩形を利用する。`page-geometry.mjs` は出力範囲を背景全体へ揃え、PDFは元の物理ページ寸法を使う。ベクター合成はページごとに座標変換とクリップを設定する。PNGは現在のページ全体の縦横比を維持する。
 
 ZIPはJSZipを単独HTMLに同梱し、ノートJSONとプロパティ設定をまとめる。ZIP復元はノートと設定を検証してから反映し、外部ファイルの展開・実行はしない。手動保存先のFileSystemHandleは実行中のメモリにのみ保持する。
 
