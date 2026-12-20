@@ -1,6 +1,8 @@
 import {test,expect} from '@playwright/test';
 import {PDFDocument,degrees,rgb,StandardFonts} from 'pdf-lib';
 import {readFile} from 'node:fs/promises';
+import {gunzipSync} from 'node:zlib';
+import {alignedFontkit} from '../../src/pdf-fontkit.mjs';
 import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
 import {clickToolbar,expandEditorPanels} from './editor-panels.mjs';
@@ -96,5 +98,20 @@ test('trial edits standard text, moves it and preserves original note and other 
  const initial=await inspectSimplePaths(bytes,1),result=await inspectSimplePaths(output,1);expect(result.paths.map(p=>p.text)).toEqual(['NEW 456','Keep']);
  expect(result.paths[0].bounds[0]).toBeCloseTo(initial.paths[0].bounds[0]+10);expect(result.paths[0].bounds[1]).toBeCloseTo(initial.paths[0].bounds[1]-20);
  expect(result.paths[1]).toEqual(initial.paths[1]);
+ await page.locator('#basePDFReset').click();await expect(page.locator('#basePDFStatus')).toContainText('原本',{timeout:60000});await closeTrial(page);expect(await saveNote(page)).toEqual(before);
+});
+
+test('trial Japanese subset text reuses existing glyphs, rejects missing characters and leaves the note unchanged',async({page})=>{
+ const doc=await PDFDocument.create(),p=doc.addPage([300,200]);doc.registerFontkit(alignedFontkit);
+ const font=await doc.embedFont(gunzipSync(await readFile(new URL('../../assets/KaigiNoteSansJP.ttf.gz',import.meta.url))),{subset:true});
+ p.drawText('照明 φ 確認',{x:20,y:100,size:12,font});p.drawText('変更',{x:180,y:130,size:12,font});
+ const bytes=Buffer.from(await doc.save());await page.goto('/');await expandEditorPanels(page);await importPDF(page,bytes);const before=await saveNote(page);
+ await openTrial(page);await expect(page.locator('#basePDFStatus')).toContainText('編集候補 2 件');
+ await page.locator('#basePDFPath').selectOption('path-0');await expect(page.locator('#basePDFText')).toHaveValue('照明 φ 確認');
+ await expect(page.locator('#basePDFTextHint')).toContainText('収録字形');
+ await page.locator('#basePDFText').fill('未登録');await page.locator('#basePDFReplaceText').click();await expect(page.locator('#basePDFStatus')).toContainText('未収録');
+ await page.locator('#basePDFText').fill('変更 φ 確認');await page.locator('#basePDFReplaceText').click();await expect(page.locator('#basePDFStatus')).toContainText('試験編集済み',{timeout:60000});
+ const pending=page.waitForEvent('download');await page.locator('#basePDFDownload').click();const output=new Uint8Array(await readFile(await(await pending).path()));
+ expect((await inspectSimplePaths(output,1)).paths.map(p=>p.text)).toEqual(['変更 φ 確認','変更']);
  await page.locator('#basePDFReset').click();await expect(page.locator('#basePDFStatus')).toContainText('原本',{timeout:60000});await closeTrial(page);expect(await saveNote(page)).toEqual(before);
 });

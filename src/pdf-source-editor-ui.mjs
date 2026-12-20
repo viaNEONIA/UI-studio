@@ -16,7 +16,7 @@ export function openBasePDFEditor({source,pageNumber}){
  <label for="basePDFMoveX">右方向（pt）</label><input id="basePDFMoveX" type="number" value="0" step="any" min="-100000" max="100000" disabled>
  <label for="basePDFMoveY">下方向（pt）</label><input id="basePDFMoveY" type="number" value="0" step="any" min="-100000" max="100000" disabled>
  <button id="basePDFMove" type="button" disabled>移動</button><button id="basePDFDelete" type="button" disabled>選択要素を削除</button>
- <label for="basePDFText">文字内容（ASCII英数字・記号）</label><input id="basePDFText" type="text" maxlength="500" disabled><button id="basePDFReplaceText" type="button" disabled>文字を変更</button>
+ <label for="basePDFText">文字内容</label><input id="basePDFText" type="text" maxlength="500" disabled><button id="basePDFReplaceText" type="button" disabled>文字を変更</button><p id="basePDFTextHint" class="hint" hidden></p>
  <hr><button id="basePDFReset" type="button" disabled>原本に戻す</button><button id="basePDFDownload" type="button" disabled>編集済みPDFを保存</button></div></div>
  <p id="basePDFStatus" role="status" aria-live="polite">検査中…</p>`;
  document.body.append(dialog);
@@ -28,6 +28,7 @@ export function openBasePDFEditor({source,pageNumber}){
   for(const id of ['basePDFMoveX','basePDFMoveY','basePDFMove','basePDFDelete'])$(id).disabled=busy||!p;
   $('basePDFReset').disabled=busy||!dirty;$('basePDFDownload').disabled=busy||!dirty;$('basePDFClose').disabled=busy;
   textInput.disabled=$('basePDFReplaceText').disabled=busy||p?.kind!=='text';
+  const hint=$('basePDFTextHint');hint.hidden=p?.kind!=='text';hint.textContent=p?.textMode==='subset'?'元フォントの収録字形のみ（'+p.availableCharacters.length+'文字）：'+p.availableCharacters.slice(0,80)+(p.availableCharacters.length>80?'…':''):'ASCII印字文字のみ';
   highlight.hidden=!p||!view;
   if(p&&view){const [l,t,r,b]=p.viewBounds;Object.assign(highlight.style,{left:l/view.width*100+'%',top:t/view.height*100+'%',width:(r-l)/view.width*100+'%',height:(b-t)/view.height*100+'%'})}
  }

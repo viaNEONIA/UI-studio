@@ -177,9 +177,45 @@ test('text replacement refuses non-ASCII, empty, overlong and non-text targets; 
  }
 });
 
-test('real embedded Japanese subset font is safely rejected rather than remapping glyphs',async()=>{
- const doc=await PDFDocument.create(),page=doc.addPage([300,200]);doc.registerFontkit(alignedFontkit);
+async function japaneseFixture(){
+ const doc=await PDFDocument.create(),page=doc.addPage([300,200]),other=doc.addPage([300,200]);doc.registerFontkit(alignedFontkit);
  const font=await doc.embedFont(gunzipSync(readFileSync(new URL('../assets/KaigiNoteSansJP.ttf.gz',import.meta.url))),{subset:true});
- page.drawText('照明 φ 確認',{x:20,y:100,size:12,font});const bytes=await doc.save(),original=hash(bytes);
- await assert.rejects(inspectSimplePaths(bytes,1),/標準欧文フォント以外/);assert.equal(hash(bytes),original);
+ page.drawText('照明 φ 確認',{x:20,y:100,size:12,font});page.drawText('確認',{x:160,y:130,size:12,font});
+ other.drawText('変更確認',{x:20,y:100,size:12,font});return doc.save();
+}
+function cidInfo(doc){
+ const fonts=doc.getPage(0).node.Resources().lookup(name('Font'),PDFDict),font=fonts.lookup(fonts.keys()[0],PDFDict);
+ const cid=font.lookup(name('DescendantFonts'),PDFArray).lookup(0,PDFDict);
+ return {font,cid,descriptor:cid.lookup(name('FontDescriptor'),PDFDict)};
+}
+async function fontHashes(bytes){
+ const doc=await PDFDocument.load(bytes),{font,descriptor}=cidInfo(doc);
+ return [hash(font.lookup(name('ToUnicode'),PDFRawStream).getContents()),hash(descriptor.lookup(name('FontFile2'),PDFRawStream).getContents())];
+}
+test('Japanese subset reuses existing glyph codes for replacement, movement and deletion, preserving font bytes',async()=>{
+ const bytes=await japaneseFixture(),original=hash(bytes),initial=await inspectSimplePaths(bytes,1);
+ assert.equal(initial.paths[0].text,'照明 φ 確認');assert.equal(initial.paths[0].textMode,'subset');
+ assert.ok(initial.paths[0].availableCharacters.includes('変'));
+ const revised=await edited(bytes,'path-0','replaceText',{text:'変更 φ 確認'}),extracted=await strings(revised,1);
+ assert.deepEqual(extracted.map(x=>x.str),['変更 φ 確認','確認']);
+ const before=await pixels(bytes,1),after=await pixels(revised,1);assert.notEqual(hash(before.data),hash(after.data));unchangedOutside(before,after,[[15,80,140,115]]);
+ const moved=await edited(revised,'path-0','move',{dx:10,dy:20});assert.deepEqual((await strings(moved,1))[0].transform,[12,0,0,12,30,120]);
+ const deleted=await edited(moved,'path-0','delete');assert.deepEqual((await strings(deleted,1)).map(t=>t.str),['確認']);
+ assert.deepEqual(await strings(deleted,2),await strings(bytes,2));assert.deepEqual(await fontHashes(deleted),await fontHashes(bytes));assert.equal(hash(bytes),original);
+ await assert.rejects(edited(bytes,'path-0','replaceText',{text:'未登録'}),/未収録/);
+});
+test('Japanese editing fails closed on ambiguous mapping, missing ToUnicode and nonidentity CID map',async()=>{
+ const source=await japaneseFixture();
+ for(const kind of ['duplicate','missing','map','width']){
+  const doc=await PDFDocument.load(source),{font,cid}=cidInfo(doc);
+  if(kind==='missing')font.delete(name('ToUnicode'));
+  else if(kind==='map')cid.set(name('CIDToGIDMap'),name('Different'));
+  else if(kind==='width')cid.delete(name('W'));
+  else{
+   const raw=new TextDecoder().decode(decodePDFRawStream(font.lookup(name('ToUnicode'),PDFRawStream)).decode());
+   const altered=raw.replace('<0002> <660E>','<0002> <7167>');
+   assert.notEqual(raw,altered);font.set(name('ToUnicode'),doc.context.register(doc.context.flateStream(altered)));
+  }
+  await assert.rejects(inspectSimplePaths(await doc.save(),1),/対象外/);
+ }
 });
