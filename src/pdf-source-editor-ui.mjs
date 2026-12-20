@@ -1,5 +1,6 @@
 import {decodePDFSource} from './pdf-binary.mjs';
-import {inspectSimplePaths,editSimplePath} from './pdf-simple-path-edit.mjs';
+import {inspectSimplePaths} from './pdf-simple-path-edit.mjs';
+import {createPDFEditJournal} from './pdf-source-edit-journal.mjs';
 import {renderSourceEditPreview} from './pdf-background.mjs';
 import {sourcePathBounds,nativeDisplacement,hitSourcePaths} from './pdf-source-editor-geometry.mjs';
 const MAX_CANDIDATES=2000;
@@ -17,16 +18,20 @@ export function openBasePDFEditor({source,pageNumber}){
  <label for="basePDFMoveY">下方向（pt）</label><input id="basePDFMoveY" type="number" value="0" step="any" min="-100000" max="100000" disabled>
  <button id="basePDFMove" type="button" disabled>移動</button><button id="basePDFDelete" type="button" disabled>選択要素を削除</button>
  <label for="basePDFText">文字内容</label><input id="basePDFText" type="text" maxlength="500" disabled><button id="basePDFReplaceText" type="button" disabled>文字を変更</button><p id="basePDFTextHint" class="hint" hidden></p>
- <hr><button id="basePDFReset" type="button" disabled>原本に戻す</button><button id="basePDFDownload" type="button" disabled>編集済みPDFを保存</button></div></div>
+ <hr><button id="basePDFUndo" type="button" disabled>元に戻す</button><button id="basePDFRedo" type="button" disabled>やり直す</button><p id="basePDFHistoryStatus" class="hint"></p>
+ <button id="basePDFReset" type="button" disabled>原本に戻す</button><button id="basePDFDownload" type="button" disabled>編集済みPDFを保存</button></div></div>
  <p id="basePDFStatus" role="status" aria-live="polite">検査中…</p>`;
  document.body.append(dialog);
  const $=id=>dialog.querySelector('#'+id),select=$('basePDFPath'),stage=$('basePDFStage'),highlight=$('basePDFHighlight'),xInput=$('basePDFMoveX'),yInput=$('basePDFMoveY'),status=$('basePDFStatus'),textInput=$('basePDFText');
  let current=null,view=null,paths=[],inspection=null,busy=true,dirty=false;
+ const journal=createPDFEditJournal({original:()=>decodePDFSource(source)});
  function selected(){return paths.find(p=>p.id===select.value)}
  function update(){
   const p=selected();select.disabled=busy||!paths.length;
   for(const id of ['basePDFMoveX','basePDFMoveY','basePDFMove','basePDFDelete'])$(id).disabled=busy||!p;
-  $('basePDFReset').disabled=busy||!dirty;$('basePDFDownload').disabled=busy||!dirty;$('basePDFClose').disabled=busy;
+  const h=journal.state();$('basePDFUndo').disabled=busy||!h.canUndo;$('basePDFRedo').disabled=busy||!h.canRedo;
+  $('basePDFHistoryStatus').textContent='履歴 '+h.cursor+' / '+h.length+'（上限 '+h.limit+'操作）';
+  $('basePDFReset').disabled=busy||(!dirty&&!h.canRedo);$('basePDFDownload').disabled=busy||!dirty;$('basePDFClose').disabled=busy;
   textInput.disabled=$('basePDFReplaceText').disabled=busy||p?.kind!=='text';
   const hint=$('basePDFTextHint');hint.hidden=p?.kind!=='text';hint.textContent=p?.textMode==='subset'?'元フォントの収録字形のみ（'+p.availableCharacters.length+'文字）：'+p.availableCharacters.slice(0,80)+(p.availableCharacters.length>80?'…':''):'ASCII印字文字のみ';
   highlight.hidden=!p||!view;
@@ -69,13 +74,15 @@ export function openBasePDFEditor({source,pageNumber}){
   if(!x&&!y)throw Error('移動量を指定してください');
   const {dx,dy}=nativeDisplacement(view.transform,x,y);
   if(!dx&&!dy)throw Error('移動量が小さすぎます');
-  await install(await editSimplePath(current,{pageNumber,sourceHash:inspection.sourceHash,id:p.id,action:'move',dx,dy}),true);
+  await journal.append(current,{pageNumber,sourceHash:inspection.sourceHash,id:p.id,action:'move',dx,dy},install);
  });
- $('basePDFDelete').onclick=()=>run(async()=>{const p=selected();if(p)await install(await editSimplePath(current,{pageNumber,sourceHash:inspection.sourceHash,id:p.id,action:'delete'}),true)});
+ $('basePDFDelete').onclick=()=>run(async()=>{const p=selected();if(p)await journal.append(current,{pageNumber,sourceHash:inspection.sourceHash,id:p.id,action:'delete'},install)});
  $('basePDFReplaceText').onclick=()=>run(async()=>{
-  const p=selected();if(p?.kind==='text')await install(await editSimplePath(current,{pageNumber,sourceHash:inspection.sourceHash,id:p.id,action:'replaceText',text:textInput.value}),true);
+  const p=selected();if(p?.kind==='text')await journal.append(current,{pageNumber,sourceHash:inspection.sourceHash,id:p.id,action:'replaceText',text:textInput.value},install);
  });
- $('basePDFReset').onclick=()=>run(async()=>{await install(decodePDFSource(source),false)});
+ $('basePDFUndo').onclick=()=>run(()=>journal.undo(install));
+ $('basePDFRedo').onclick=()=>run(()=>journal.redo(current,install));
+ $('basePDFReset').onclick=()=>run(()=>journal.reset(install));
  $('basePDFDownload').onclick=()=>{
   if(busy||!dirty)return;
   const url=URL.createObjectURL(new Blob([current],{type:'application/pdf'})),link=document.createElement('a');
