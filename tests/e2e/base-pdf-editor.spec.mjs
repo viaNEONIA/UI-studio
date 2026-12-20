@@ -9,7 +9,7 @@ async function sample(unsupported=false){
  const doc=await PDFDocument.create(),p=doc.addPage([300,200]);p.setCropBox(10,10,280,180);p.setRotation(degrees(90));
  p.drawLine({start:{x:20,y:30},end:{x:40,y:30},color:rgb(0,0,0),thickness:1});
  p.drawRectangle({x:50,y:60,width:30,height:30,color:rgb(1,0,0)});
- if(unsupported)p.drawText('unsupported',{x:100,y:100,font:await doc.embedFont(StandardFonts.Helvetica)});
+ if(unsupported)p.drawText('unsupported',{x:100,y:100,rotate:degrees(90),font:await doc.embedFont(StandardFonts.Helvetica)});
  const other=doc.addPage([300,200]);other.drawRectangle({x:20,y:30,width:10,height:10,color:rgb(0,0,1)});
  return Buffer.from(await doc.save());
 }
@@ -80,4 +80,21 @@ test('trial selects and edits individual placements of an image without replacin
  expect((await inspectSimplePaths(output,1)).paths.map(p=>[p.kind,p.bounds])).toEqual([['rectangle',[10,10,30,30]],['image',[90,40,120,70]]]);
  await page.locator('#basePDFReset').click();await expect(page.locator('#basePDFStatus')).toContainText('編集候補 3 件',{timeout:60000});
  await closeTrial(page);expect(await saveNote(page)).toEqual(before);
+});
+
+test('trial edits standard text, moves it and preserves original note and other text',async({page})=>{
+ const doc=await PDFDocument.create(),p=doc.addPage([300,200]),font=await doc.embedFont(StandardFonts.Helvetica);
+ p.drawText('OLD 123',{x:30,y:70,size:12,font});p.drawText('Keep',{x:150,y:110,size:12,font});
+ const bytes=Buffer.from(await doc.save());await page.goto('/');await expandEditorPanels(page);await importPDF(page,bytes);const before=await saveNote(page);
+ await openTrial(page);await expect(page.locator('#basePDFStatus')).toContainText('編集候補 2 件');
+ await page.locator('#basePDFPath').selectOption('path-0');await expect(page.locator('#basePDFText')).toHaveValue('OLD 123');
+ await page.locator('#basePDFText').fill('日本語');await page.locator('#basePDFReplaceText').click();await expect(page.locator('#basePDFStatus')).toContainText('ASCII');
+ await page.locator('#basePDFText').fill('NEW 456');await page.locator('#basePDFReplaceText').click();await expect(page.locator('#basePDFStatus')).toContainText('試験編集済み',{timeout:60000});
+ await page.locator('#basePDFPath').selectOption('path-0');await expect(page.locator('#basePDFText')).toHaveValue('NEW 456');
+ await page.locator('#basePDFMoveX').fill('10');await page.locator('#basePDFMoveY').fill('20');await page.locator('#basePDFMove').click();await expect(page.locator('#basePDFStatus')).toContainText('試験編集済み',{timeout:60000});
+ const pending=page.waitForEvent('download');await page.locator('#basePDFDownload').click();const output=new Uint8Array(await readFile(await(await pending).path()));
+ const initial=await inspectSimplePaths(bytes,1),result=await inspectSimplePaths(output,1);expect(result.paths.map(p=>p.text)).toEqual(['NEW 456','Keep']);
+ expect(result.paths[0].bounds[0]).toBeCloseTo(initial.paths[0].bounds[0]+10);expect(result.paths[0].bounds[1]).toBeCloseTo(initial.paths[0].bounds[1]-20);
+ expect(result.paths[1]).toEqual(initial.paths[1]);
+ await page.locator('#basePDFReset').click();await expect(page.locator('#basePDFStatus')).toContainText('原本',{timeout:60000});await closeTrial(page);expect(await saveNote(page)).toEqual(before);
 });

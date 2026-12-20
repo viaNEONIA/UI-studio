@@ -10,22 +10,24 @@ export function openBasePDFEditor({source,pageNumber}){
  if(document.querySelector('#basePDFEditor[open]'))return;
  const dialog=document.createElement('dialog');dialog.id='basePDFEditor';dialog.className='base-pdf-editor';dialog.setAttribute('aria-labelledby','basePDFEditorTitle');
  dialog.innerHTML=`<header><h2 id="basePDFEditorTitle">ベースPDF編集（試験）</h2><button id="basePDFClose" type="button">閉じる</button></header>
- <p class="base-pdf-notice">原本と会議ノートは変更しません。編集した元PDF全体を別ファイルに保存します。会議ノートの注釈は含みません。画像の削除は配置のみを取り除き、画像データの完全消去（墨消し）ではありません。</p>
+ <p class="base-pdf-notice">原本と会議ノートは変更しません。編集した元PDF全体を別ファイルに保存します。会議ノートの注釈は含みません。文字・画像の編集は元データの完全消去（墨消し）ではありません。</p>
  <div class="base-pdf-layout"><div class="base-pdf-preview"><div id="basePDFStage" class="base-pdf-stage" aria-label="PDFプレビュー"><canvas></canvas><div id="basePDFHighlight" hidden></div></div></div>
  <div class="base-pdf-controls"><label for="basePDFPath">編集対象</label><select id="basePDFPath" disabled><option value="">未選択</option></select>
  <label for="basePDFMoveX">右方向（pt）</label><input id="basePDFMoveX" type="number" value="0" step="any" min="-100000" max="100000" disabled>
  <label for="basePDFMoveY">下方向（pt）</label><input id="basePDFMoveY" type="number" value="0" step="any" min="-100000" max="100000" disabled>
  <button id="basePDFMove" type="button" disabled>移動</button><button id="basePDFDelete" type="button" disabled>選択要素を削除</button>
+ <label for="basePDFText">文字内容（ASCII英数字・記号）</label><input id="basePDFText" type="text" maxlength="500" disabled><button id="basePDFReplaceText" type="button" disabled>文字を変更</button>
  <hr><button id="basePDFReset" type="button" disabled>原本に戻す</button><button id="basePDFDownload" type="button" disabled>編集済みPDFを保存</button></div></div>
  <p id="basePDFStatus" role="status" aria-live="polite">検査中…</p>`;
  document.body.append(dialog);
- const $=id=>dialog.querySelector('#'+id),select=$('basePDFPath'),stage=$('basePDFStage'),highlight=$('basePDFHighlight'),xInput=$('basePDFMoveX'),yInput=$('basePDFMoveY'),status=$('basePDFStatus');
+ const $=id=>dialog.querySelector('#'+id),select=$('basePDFPath'),stage=$('basePDFStage'),highlight=$('basePDFHighlight'),xInput=$('basePDFMoveX'),yInput=$('basePDFMoveY'),status=$('basePDFStatus'),textInput=$('basePDFText');
  let current=null,view=null,paths=[],inspection=null,busy=true,dirty=false;
  function selected(){return paths.find(p=>p.id===select.value)}
  function update(){
   const p=selected();select.disabled=busy||!paths.length;
   for(const id of ['basePDFMoveX','basePDFMoveY','basePDFMove','basePDFDelete'])$(id).disabled=busy||!p;
   $('basePDFReset').disabled=busy||!dirty;$('basePDFDownload').disabled=busy||!dirty;$('basePDFClose').disabled=busy;
+  textInput.disabled=$('basePDFReplaceText').disabled=busy||p?.kind!=='text';
   highlight.hidden=!p||!view;
   if(p&&view){const [l,t,r,b]=p.viewBounds;Object.assign(highlight.style,{left:l/view.width*100+'%',top:t/view.height*100+'%',width:(r-l)/view.width*100+'%',height:(b-t)/view.height*100+'%'})}
  }
@@ -41,8 +43,8 @@ export function openBasePDFEditor({source,pageNumber}){
    stage.style.aspectRatio=metadata.width+' / '+metadata.height;
    stage.style.width=Math.min(1000,Math.max(360,metadata.width),Math.max(120,window.innerHeight*.55*metadata.width/metadata.height))+'px';
    current=bytes;view=metadata;inspection=result;paths=options;dirty=modified;
-   select.replaceChildren(new Option('未選択',''),...paths.map((p,i)=>new Option((i+1)+'：'+({line:'直線',rectangle:'矩形',image:'画像'}[p.kind]||p.kind),p.id)));
-   xInput.value=yInput.value='0';
+   select.replaceChildren(new Option('未選択',''),...paths.map((p,i)=>new Option((i+1)+'：'+({line:'直線',rectangle:'矩形',image:'画像',text:'文字'}[p.kind]||p.kind)+(p.kind==='text'?'：'+p.text.slice(0,36):''),p.id)));
+   xInput.value=yInput.value='0';textInput.value='';
    status.textContent='ページ '+pageNumber+' ／ 編集候補 '+paths.length+' 件'+(dirty?' ／ 試験編集済み':' ／ 原本');
   }catch(error){canvas.width=canvas.height=0;throw error}
  }
@@ -50,14 +52,15 @@ export function openBasePDFEditor({source,pageNumber}){
   if(busy)return;busy=true;update();status.textContent='処理中…';
   try{await task()}catch(error){status.textContent='処理できません: '+message(error)}finally{busy=false;update()}
  }
- select.onchange=update;
+ function selectChanged(){textInput.value=selected()?.text||'';update()}
+ select.onchange=selectChanged;
  stage.onclick=ev=>{
   if(busy||!view)return;
   const rect=stage.getBoundingClientRect(),x=(ev.clientX-rect.left)*view.width/rect.width,y=(ev.clientY-rect.top)*view.height/rect.height;
   const hits=hitSourcePaths(paths,x,y,Math.max(view.width/rect.width,view.height/rect.height)*5);
   if(hits.length===1)select.value=hits[0].id;
   else{select.value='';status.textContent=hits.length?'範囲が重なっています。編集対象の一覧から指定してください。':'選択範囲に編集候補がありません。'}
-  update();
+  selectChanged();
  };
  $('basePDFMove').onclick=()=>run(async()=>{
   const p=selected();const x=Number(xInput.value),y=Number(yInput.value);
@@ -68,6 +71,9 @@ export function openBasePDFEditor({source,pageNumber}){
   await install(await editSimplePath(current,{pageNumber,sourceHash:inspection.sourceHash,id:p.id,action:'move',dx,dy}),true);
  });
  $('basePDFDelete').onclick=()=>run(async()=>{const p=selected();if(p)await install(await editSimplePath(current,{pageNumber,sourceHash:inspection.sourceHash,id:p.id,action:'delete'}),true)});
+ $('basePDFReplaceText').onclick=()=>run(async()=>{
+  const p=selected();if(p?.kind==='text')await install(await editSimplePath(current,{pageNumber,sourceHash:inspection.sourceHash,id:p.id,action:'replaceText',text:textInput.value}),true);
+ });
  $('basePDFReset').onclick=()=>run(async()=>{await install(decodePDFSource(source),false)});
  $('basePDFDownload').onclick=()=>{
   if(busy||!dirty)return;
