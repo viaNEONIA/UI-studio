@@ -5,13 +5,13 @@ import {renderSourceEditPreview} from './pdf-background.mjs';
 import {sourcePathBounds,nativeDisplacement,hitSourcePaths} from './pdf-source-editor-geometry.mjs';
 const MAX_CANDIDATES=2000;
 const message=error=>error?.message||String(error);
-// Separate trial copy. The caller supplies a source string, never its mutable
-// project object. No note, background, recovery, history or export state changes.
-export function openBasePDFEditor({source,pageNumber}){
+// Separate trial copy. Only explicitly saved compact history reaches the note.
+// The original, background, annotations and normal exports stay unchanged.
+export function openBasePDFEditor({source,pageNumber,savedHistory=null,onSaveHistory}){
  if(document.querySelector('#basePDFEditor[open]'))return;
  const dialog=document.createElement('dialog');dialog.id='basePDFEditor';dialog.className='base-pdf-editor';dialog.setAttribute('aria-labelledby','basePDFEditorTitle');
  dialog.innerHTML=`<header><h2 id="basePDFEditorTitle">ベースPDF編集（試験）</h2><button id="basePDFClose" type="button">閉じる</button></header>
- <p class="base-pdf-notice">原本と会議ノートは変更しません。編集した元PDF全体を別ファイルに保存します。会議ノートの注釈は含みません。文字・画像の編集は元データの完全消去（墨消し）ではありません。</p>
+ <p class="base-pdf-notice">原本・通常表示は変更しません。「履歴をノートに保存」で試験編集を再開できます。編集済みPDFは別ファイルに保存します。会議ノートの注釈は含みません。文字・画像の編集は元データの完全消去（墨消し）ではありません。</p>
  <div class="base-pdf-layout"><div class="base-pdf-preview"><div id="basePDFStage" class="base-pdf-stage" aria-label="PDFプレビュー"><canvas></canvas><div id="basePDFHighlight" hidden></div></div></div>
  <div class="base-pdf-controls"><label for="basePDFPath">編集対象</label><select id="basePDFPath" disabled><option value="">未選択</option></select>
  <label for="basePDFMoveX">右方向（pt）</label><input id="basePDFMoveX" type="number" value="0" step="any" min="-100000" max="100000" disabled>
@@ -19,19 +19,21 @@ export function openBasePDFEditor({source,pageNumber}){
  <button id="basePDFMove" type="button" disabled>移動</button><button id="basePDFDelete" type="button" disabled>選択要素を削除</button>
  <label for="basePDFText">文字内容</label><input id="basePDFText" type="text" maxlength="500" disabled><button id="basePDFReplaceText" type="button" disabled>文字を変更</button><p id="basePDFTextHint" class="hint" hidden></p>
  <hr><button id="basePDFUndo" type="button" disabled>元に戻す</button><button id="basePDFRedo" type="button" disabled>やり直す</button><p id="basePDFHistoryStatus" class="hint"></p>
- <button id="basePDFReset" type="button" disabled>原本に戻す</button><button id="basePDFDownload" type="button" disabled>編集済みPDFを保存</button></div></div>
+ <button id="basePDFReset" type="button" disabled>原本に戻す</button><button id="basePDFSaveHistory" type="button" disabled>履歴をノートに保存</button><button id="basePDFDownload" type="button" disabled>編集済みPDFを保存</button></div></div>
  <p id="basePDFStatus" role="status" aria-live="polite">検査中…</p>`;
  document.body.append(dialog);
  const $=id=>dialog.querySelector('#'+id),select=$('basePDFPath'),stage=$('basePDFStage'),highlight=$('basePDFHighlight'),xInput=$('basePDFMoveX'),yInput=$('basePDFMoveY'),status=$('basePDFStatus'),textInput=$('basePDFText');
- let current=null,view=null,paths=[],inspection=null,busy=true,dirty=false;
+ let current=null,view=null,paths=[],inspection=null,busy=true,dirty=false,restoreFailed=false;
+ let saved=JSON.stringify(savedHistory);
  const journal=createPDFEditJournal({original:()=>decodePDFSource(source)});
+ function unsaved(){return !restoreFailed&&JSON.stringify(journal.serialize())!==saved}
  function selected(){return paths.find(p=>p.id===select.value)}
  function update(){
   const p=selected();select.disabled=busy||!paths.length;
   for(const id of ['basePDFMoveX','basePDFMoveY','basePDFMove','basePDFDelete'])$(id).disabled=busy||!p;
   const h=journal.state();$('basePDFUndo').disabled=busy||!h.canUndo;$('basePDFRedo').disabled=busy||!h.canRedo;
   $('basePDFHistoryStatus').textContent='履歴 '+h.cursor+' / '+h.length+'（上限 '+h.limit+'操作）';
-  $('basePDFReset').disabled=busy||(!dirty&&!h.canRedo);$('basePDFDownload').disabled=busy||!dirty;$('basePDFClose').disabled=busy;
+  $('basePDFReset').disabled=busy||(!dirty&&!h.canRedo&&!restoreFailed);$('basePDFSaveHistory').disabled=busy||!onSaveHistory||!unsaved();$('basePDFDownload').disabled=busy||!dirty;$('basePDFClose').disabled=busy;
   textInput.disabled=$('basePDFReplaceText').disabled=busy||p?.kind!=='text';
   const hint=$('basePDFTextHint');hint.hidden=p?.kind!=='text';hint.textContent=p?.textMode==='subset'?'元フォントの収録字形のみ（'+p.availableCharacters.length+'文字）：'+p.availableCharacters.slice(0,80)+(p.availableCharacters.length>80?'…':''):'ASCII印字文字のみ';
   highlight.hidden=!p||!view;
@@ -82,18 +84,19 @@ export function openBasePDFEditor({source,pageNumber}){
  });
  $('basePDFUndo').onclick=()=>run(()=>journal.undo(install));
  $('basePDFRedo').onclick=()=>run(()=>journal.redo(current,install));
- $('basePDFReset').onclick=()=>run(()=>journal.reset(install));
+ $('basePDFReset').onclick=()=>run(async()=>{await journal.reset(install);restoreFailed=false});
+ $('basePDFSaveHistory').onclick=()=>run(async()=>{const value=journal.serialize();await onSaveHistory(value);saved=JSON.stringify(value);status.textContent='編集履歴をノートに保存しました。JSON・ZIPに含まれ、自動復旧用の保存を予約しました。'});
  $('basePDFDownload').onclick=()=>{
   if(busy||!dirty)return;
   const url=URL.createObjectURL(new Blob([current],{type:'application/pdf'})),link=document.createElement('a');
   link.href=url;link.download='ベースPDF-試験編集.pdf';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
-  status.textContent='編集済みPDFのダウンロードを開始しました。原本とノートは変更していません。';
+  status.textContent='編集済みPDFのダウンロードを開始しました。原本と通常表示は変更していません。';
  };
- function close(){if(!busy&&(!dirty||window.confirm('試験編集を終了し、画面内の変更を破棄しますか？')))dialog.close()}
+ function close(){if(!busy&&(!unsaved()||window.confirm('保存していない試験編集履歴を破棄しますか？')))dialog.close()}
  $('basePDFClose').onclick=close;
  dialog.addEventListener('cancel',ev=>{ev.preventDefault();close()});
  dialog.addEventListener('keydown',ev=>ev.stopPropagation());
  dialog.addEventListener('close',()=>{const canvas=stage.querySelector('canvas');canvas.width=canvas.height=0;current=null;paths=[];view=null;inspection=null;dialog.remove()},{once:true});
  dialog.showModal();update();
- (async()=>{try{await install(decodePDFSource(source),false)}catch(error){status.textContent='試験編集できません: '+message(error)}finally{busy=false;update()}})();
+ (async()=>{try{if(savedHistory){await journal.restore(savedHistory,install);saved=JSON.stringify(journal.serialize())}else await install(decodePDFSource(source),false)}catch(error){restoreFailed=!!savedHistory;status.textContent='試験編集できません: '+message(error)}finally{busy=false;update()}})();
 }

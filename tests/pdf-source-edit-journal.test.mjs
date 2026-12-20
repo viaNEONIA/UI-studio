@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {PDFDocument,rgb,StandardFonts} from 'pdf-lib';
 import {inspectSimplePaths} from '../src/pdf-simple-path-edit.mjs';
-import {createPDFEditJournal} from '../src/pdf-source-edit-journal.mjs';
+import {createPDFEditJournal,validatePDFEditHistories} from '../src/pdf-source-edit-journal.mjs';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 async function fixture(){
  const doc=await PDFDocument.create(),page=doc.addPage([300,200]);page.drawRectangle({x:20,y:30,width:40,height:50,color:rgb(1,0,0)});
@@ -64,4 +64,40 @@ test('replay divergence is detected before installing or changing the cursor',as
  await journal.undo(install);diverge=true;
  await assert.rejects(journal.redo(current,install),/再現結果が一致しません/);
  assert.deepEqual([...current],[1]);assert.equal(journal.state().cursor,0);assert.equal(journal.state().canRedo,true);
+});
+
+test('persisted history reconstructs exact PDF and redo branch after JSON round trip',async()=>{
+ const h=await harness();await h.append('path-0','move',{dx:10});const one=hash(h.current());await h.append('path-1','replaceText',{text:'NEW'});const two=hash(h.current());await h.journal.undo(h.install);
+ const saved=JSON.parse(JSON.stringify(h.journal.serialize()));assert.equal(saved.originalHash,hash(h.source));assert.equal(saved.cursor,1);
+ assert.ok(JSON.stringify(saved).length<1500);
+ let current;const restored=createPDFEditJournal({original:()=>h.source.slice()});const install=async bytes=>{current=bytes};
+ await restored.restore(saved,install);assert.equal(hash(current),one);assert.deepEqual(restored.serialize(),saved);
+ await restored.redo(current,install);assert.equal(hash(current),two);
+ await restored.undo(install);await restored.undo(install);assert.equal(hash(current),hash(h.source));
+ await restored.reset(install);assert.equal(restored.serialize(),null);
+});
+test('restore rejects wrong original, malformed cursor, corrupted redo and failed preview atomically',async()=>{
+ const h=await harness();await h.append('path-0','move',{dx:10});await h.append('path-1','replaceText',{text:'NEW'});await h.journal.undo(h.install);
+ const saved=h.journal.serialize(),before=hash(h.current());let installs=0;
+ for(const mutate of [
+  s=>s.cursor=99,s=>s.version=2,s=>s.entries[0].sourceHash='0'.repeat(64),
+  s=>s.entries[1].resultHash='0'.repeat(64),s=>s.entries[1].text='OTHER',
+  s=>{s.originalHash='0'.repeat(64);s.entries[0].sourceHash=s.originalHash}
+ ]){
+  const bad=structuredClone(saved);mutate(bad);
+  await assert.rejects(h.journal.restore(bad,async()=>{installs++}));
+  assert.deepEqual(h.journal.serialize(),saved);assert.equal(hash(h.current()),before);
+ }
+ assert.equal(installs,0);
+ await assert.rejects(h.journal.restore(saved,async()=>{throw Error('preview failed')}),/preview failed/);
+ assert.deepEqual(h.journal.serialize(),saved);
+});
+test('project history validates references, format and size without requiring histories in old notes',async()=>{
+ const h=await harness();await h.append('path-0','delete');
+ const project={screens:[{background:{pdf:{sourceId:'a'}}}],pdfSources:{a:'original'}};
+ assert.doesNotThrow(()=>validatePDFEditHistories(project));
+ project.pdfEditHistories={a:h.journal.serialize()};validatePDFEditHistories(project);
+ const missing=structuredClone(project);missing.screens=[];assert.throws(()=>validatePDFEditHistories(missing),/原本参照/);
+ const tooMany=structuredClone(project);tooMany.pdfEditHistories.a.entries=Array(21).fill(tooMany.pdfEditHistories.a.entries[0]);assert.throws(()=>validatePDFEditHistories(tooMany),/形式/);
+ const extra=structuredClone(project);extra.pdfEditHistories.a.entries[0].pdf='payload';assert.throws(()=>validatePDFEditHistories(extra),/連鎖/);
 });
