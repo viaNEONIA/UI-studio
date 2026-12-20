@@ -5,7 +5,8 @@ import {gunzipSync} from 'node:zlib';
 import {alignedFontkit} from '../../src/pdf-fontkit.mjs';
 import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
-import {clickToolbar,expandEditorPanels} from './editor-panels.mjs';
+import {clickToolbar,expandEditorPanels,selectToolbar} from './editor-panels.mjs';
+import {getDocument} from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {inspectSimplePaths} from '../../src/pdf-simple-path-edit.mjs';
 async function sample(unsupported=false){
  const doc=await PDFDocument.create(),p=doc.addPage([300,200]);p.setCropBox(10,10,280,180);p.setRotation(degrees(90));
@@ -163,4 +164,34 @@ test('saved trial journal survives JSON, ZIP and recovery with original PDF and 
  await page.locator('#basePDFReset').click();await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 0 / 0');
  await page.locator('#basePDFSaveHistory').click();await expect(page.locator('#basePDFStatus')).toContainText('編集履歴をノートに保存しました');await closeTrial(page);
  expect(await saveNote(page)).toEqual(before);
+});
+
+test('explicit PDF export includes saved trial edits and preserves original export and note',async({page})=>{
+ test.setTimeout(120000);
+ const doc=await PDFDocument.create(),p=doc.addPage([300,200]),font=await doc.embedFont(StandardFonts.Helvetica);
+ p.drawText('ORIGINAL',{x:20,y:100,size:16,font});
+ await page.goto('/');await expandEditorPanels(page);await importPDF(page,Buffer.from(await doc.save()));
+ const before=await saveNote(page);
+ before.screens[0].elements.push({id:'memo',type:'text',name:'memo',x:20,y:20,w:150,h:30,font:16,text:'NOTE',bg:'transparent',color:'#000000',radius:0});
+ await page.locator('#file').setInputFiles({name:'note.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(before))});await expect(page.locator('#file')).toHaveValue('');
+ await openTrial(page);await page.locator('#basePDFPath').selectOption('path-0');await page.locator('#basePDFText').fill('EDITED');await page.locator('#basePDFReplaceText').click();
+ await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 1 / 1');await page.locator('#basePDFSaveHistory').click();await expect(page.locator('#basePDFStatus')).toContainText('編集履歴をノートに保存しました');await closeTrial(page);
+ const note=await saveNote(page);
+ async function output(mode){
+  await selectToolbar(page.locator('#pdfExportMode'),mode);
+  const pending=page.waitForEvent('download');await clickToolbar(page.locator('#exportPdf'));const download=await pending,bytes=await readFile(await download.path());
+  const task=getDocument({data:Uint8Array.from(bytes),standardFontDataUrl:process.cwd()+'/node_modules/pdfjs-dist/standard_fonts/'});
+  let text;try{const pdf=await task.promise;text=(await(await pdf.getPage(1)).getTextContent()).items.map(i=>i.str).join('').replace(/\s/g,'')}finally{await task.destroy()}
+  return {text,name:download.suggestedFilename(),pdf:await PDFDocument.load(bytes)};
+ }
+ expect(await page.locator('#pdfExportMode').inputValue()).toBe('normal');
+ const normal=await output('normal');expect(normal.text).toContain('ORIGINAL');expect(normal.text).toContain('NOTE');
+ const edited=await output('normal-edited');expect(edited.name).toContain('試験編集反映');expect(edited.text).toContain('EDITED');expect(edited.text).toContain('NOTE');expect(edited.text).not.toContain('ORIGINAL');
+ const editable=await output('editable-edited');expect(editable.text).toContain('EDITED');expect(editable.pdf.getPage(0).node.Annots().size()).toBe(1);
+ expect(await saveNote(page)).toEqual(note);
+ const id=Object.keys(note.pdfSources)[0],bad=structuredClone(note);bad.pdfEditHistories[id].entries[0].resultHash='0'.repeat(64);
+ await page.locator('#file').setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(bad))});await expect(page.locator('#file')).toHaveValue('');
+ const downloads=[];page.on('download',d=>downloads.push(d));
+ await clickToolbar(page.locator('#exportPdf'));await expect(page.locator('#meetingStatus')).toContainText('再現結果が一致しません');expect(downloads).toHaveLength(0);
+ expect(await saveNote(page)).toEqual(bad);
 });

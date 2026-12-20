@@ -1,4 +1,5 @@
-import {decodePDFSource} from './pdf-binary.mjs';
+import {decodePDFSource,encodePDFSource} from './pdf-binary.mjs';
+import {replaySavedPDFSource,validatePDFEditHistories} from './pdf-source-edit-journal.mjs';
 import {substituteProject,substituteText} from './pdf-text-fallback.mjs';
 import {annotationParts,annotationTransform,annotationBounds,addEditableAnnotation} from './pdf-editable.mjs';
 import {flattenSourceForms,preserveAnnotations,inversePageRotation} from './pdf-annotations.mjs';
@@ -21,27 +22,31 @@ export function textRunPlacement(run,font,metrics){
 
  return {sx,sy,x,y};
 }
-export async function composeVectorPDF(project,prepared,{fontBytes,paperMM,onProgress,sourceFontBytes,renderBackground,mode='normal',author=project.pdfOptions?.author??'会議ノート',exportedAt=new Date()}={}){
+export async function composeVectorPDF(project,prepared,{fontBytes,paperMM,onProgress,sourceFontBytes,renderBackground,mode='normal',includeSourceEdits=false,author=project.pdfOptions?.author??'会議ノート',exportedAt=new Date()}={}){
+ if(includeSourceEdits)validatePDFEditHistories(project);
  if(!['normal','editable'].includes(mode))throw Error('PDF出力方式が正しくありません');
  if(typeof author!=='string'||author.length>200)throw Error('PDF作成者は200文字以内で指定してください');exportedAt=new Date(exportedAt);if(!Number.isFinite(exportedAt.getTime()))throw Error('PDF出力日時が不正です');
  const doc=await PDFDocument.create();doc.setAuthor(author);doc.setCreationDate(exportedAt);doc.setModificationDate(exportedAt);doc.setTitle('会議ノート');doc.setCreator('会議ノート');doc.setProducer('会議ノート — ベクター合成');doc.registerFontkit(alignedFontkit);
  let replacements=[],font,metrics;const needText=prepared.some(p=>p.elements.some(e=>e.textRuns?.length));if(needText){if(!fontBytes)throw Error('PDF用フォントを読み込めません');font=await doc.embedFont(fontBytes,{subset:true});metrics=fontkit.create(fontBytes);const available=new Set(font.getCharacterSet()),sanitized=substituteProject(project,available);project=sanitized.project;replacements=sanitized.replacements;prepared=structuredClone(prepared);for(const [i,p] of prepared.entries())for(const [j,e] of p.elements.entries())for(const run of e.textRuns||[])run.text=substituteText(run.text,available,item=>{if(!sanitized.replacements.length)replacements.push({...item,page:i+1,pageName:project.screens[i]?.name||String(i+1),objectId:project.screens[i]?.elements[j]?.id||'',objectName:project.screens[i]?.elements[j]?.name||'文字'})})}
  const images=new Map(),imageFor=src=>{if(!images.has(src))images.set(src,embedImage(doc,src));return images.get(src)};
- const embedded=new Map();let flattenedForms=0,backgroundFallbacks=0,preservedAnnotations=0,omittedLinks=0;
+ const embedded=new Map();let flattenedForms=0,backgroundFallbacks=0,preservedAnnotations=0,omittedLinks=0,editedSources=0;
  for(const sourceId of new Set(project.screens.filter(s=>s.background?.visible&&s.background.pdf).map(s=>s.background.pdf.sourceId))){
-  const source=project.pdfSources?.[sourceId];if(!source)throw Error('元PDFがありません');const input=await PDFDocument.load(decodePDFSource(source),{updateMetadata:false});
+  const source=project.pdfSources?.[sourceId];if(!source)throw Error('元PDFがありません');
+  const saved=includeSourceEdits&&Object.hasOwn(project.pdfEditHistories||{},sourceId)?project.pdfEditHistories[sourceId]:null;
+  const sourceBytes=saved?await replaySavedPDFSource(source,saved):decodePDFSource(source);if(saved?.cursor>0)editedSources++;
+  const input=await PDFDocument.load(sourceBytes,{updateMetadata:false});
   const indexes=[...new Set(project.screens.filter(s=>s.background?.visible&&s.background.pdf?.sourceId===sourceId).map(s=>s.background.pdf.pageNumber-1))],pages=indexes.map(i=>{if(i<0||i>=input.getPageCount())throw Error('元PDFのページ番号が正しくありません');return input.getPage(i)});
-  const flattened=await flattenSourceForms(input,pages,{fontBytes:sourceFontBytes,fontkit:alignedFontkit});flattenedForms+=flattened.fields;
+  const flattened=await flattenSourceForms(input,pages,{fontBytes:sourceFontBytes,fontkit:alignedFontkit});flattenedForms+=flattened.fields;const fallbackSource=flattened.fallback.size?(saved?.cursor>0?encodePDFSource(sourceBytes):source):null;
   for(const p of pages)p.node.delete(PDFName.of('Annots'));
   for(const p of pages)if(!p.node.Contents())p.pushOperators(pushGraphicsState(),popGraphicsState());
   const nativeIndexes=pages.map((_,i)=>i).filter(i=>!flattened.fallback.has(i)),nativePages=nativeIndexes.map(i=>pages[i]),boxes=nativePages.map(p=>{const b=p.getCropBox();return {left:b.x,bottom:b.y,right:b.x+b.width,top:b.y+b.height}}),forms=await doc.embedPages(nativePages,boxes),copier=PDFObjectCopier.for(input.context,doc.context),formByIndex=new Map(nativeIndexes.map((index,j)=>[index,forms[j]]));
-  for(let i=0;i<pages.length;i++){const form=formByIndex.get(i);if(form){await form.embed();const stream=doc.context.lookup(form.ref,PDFRawStream),group=pages[i].node.get(PDFName.of('Group'));stream.dict.set(PDFName.of('Group'),group?copier.copy(group):doc.context.obj({S:'Transparency',I:true,CS:'DeviceRGB'}))}embedded.set(sourceId+':'+(indexes[i]+1),{form,crop:pages[i].getCropBox(),rotation:pages[i].getRotation().angle,annotationCopier:copier,input,sourceId,pageNumber:indexes[i]+1,annotations:flattened.annotations[i],fallback:flattened.fallback.has(i)})}
+  for(let i=0;i<pages.length;i++){const form=formByIndex.get(i);if(form){await form.embed();const stream=doc.context.lookup(form.ref,PDFRawStream),group=pages[i].node.get(PDFName.of('Group'));stream.dict.set(PDFName.of('Group'),group?copier.copy(group):doc.context.obj({S:'Transparency',I:true,CS:'DeviceRGB'}))}embedded.set(sourceId+':'+(indexes[i]+1),{form,crop:pages[i].getCropBox(),rotation:pages[i].getRotation().angle,annotationCopier:copier,input,sourceId,pageNumber:indexes[i]+1,annotations:flattened.annotations[i],fallback:flattened.fallback.has(i),fallbackSource})}
  }
  const [mmW,mmH]=paperMM||[project.width*25.4/96,project.height*25.4/96],pw=mmW*72/25.4,ph=mmH*72/25.4;
  let rasterized=0,editableAnnotations=0,flattenedObjects=0;const annotationJobs=[],targets=new Map();
  for(let i=0;i<prepared.length;i++){
   onProgress?.(i+1,prepared.length);const sc=project.screens[i],box=pageBox(project,sc),[pageW,pageH]=box.points||((sc.canvasWidth&&[sc.canvasWidth,sc.canvasHeight].some((v,j)=>v!==[project.width,project.height][j]))?[box.width*.75,box.height*.75]:[pw,ph]),sourceItem=sc.background?.visible&&sc.background.pdf?embedded.get(sc.background.pdf.sourceId+':'+sc.background.pdf.pageNumber):null,angle=sourceItem?((sourceItem.rotation%360)+360)%360:0,mediaW=angle%180?pageH:pageW,mediaH=angle%180?pageW:pageH,page=doc.addPage([mediaW,mediaH]);if(angle)page.setRotation(degrees(angle));if(sourceItem){const key=sourceItem.sourceId+':'+sourceItem.pageNumber;if(!targets.has(key))targets.set(key,{page,crop:sourceItem.crop});if(sourceItem.annotations.length)annotationJobs.push({...sourceItem,items:sourceItem.fallback?sourceItem.annotations.filter(a=>a.dict.get(PDFName.of('Subtype'))?.toString()==='/Link'):sourceItem.annotations,page})}page.drawRectangle({x:0,y:0,width:mediaW,height:mediaH,color:rgb(1,1,1)});page.pushOperators(pushGraphicsState(),concatTransformationMatrix(...inversePageRotation(angle,mediaW,mediaH)),concatTransformationMatrix(pageW/box.width,0,0,pageH/box.height,-box.x*pageW/box.width,box.y*pageH/box.height));clipBox(page,box.x,-box.y,box.width,box.height);
-  const bg=sc.background;if(bg?.visible){if(bg.pdf){const item=embedded.get(bg.pdf.sourceId+':'+bg.pdf.pageNumber);if(item.fallback){if(!renderBackground)throw Error('フォームの表示固定処理を使用できません');const image=await imageFor(await renderBackground(project.pdfSources[bg.pdf.sourceId],bg.pdf.pageNumber,bg.pdf));const fit=Math.min(bg.w/bg.pdf.pageWidth,bg.h/bg.pdf.pageHeight),w=bg.pdf.pageWidth*fit,h=bg.pdf.pageHeight*fit;page.drawImage(image,{x:bg.x+(bg.w-w)/2,y:box.height-bg.y-(bg.h-h)/2-h,width:w,height:h,opacity:bg.opacity});backgroundFallbacks++}else page.drawPage(item.form,backgroundPlacement(bg,bg.pdf,item.crop,item.rotation,box.height))}else{const image=await imageFor(bg.src);const fit=Math.min(bg.w/image.width,bg.h/image.height),w=image.width*fit,h=image.height*fit;page.drawImage(image,{x:bg.x+(bg.w-w)/2,y:box.height-bg.y-(bg.h-h)/2-h,width:w,height:h,opacity:bg.opacity})}}
+  const bg=sc.background;if(bg?.visible){if(bg.pdf){const item=embedded.get(bg.pdf.sourceId+':'+bg.pdf.pageNumber);if(item.fallback){if(!renderBackground)throw Error('フォームの表示固定処理を使用できません');const image=await imageFor(await renderBackground(item.fallbackSource,bg.pdf.pageNumber,bg.pdf));const fit=Math.min(bg.w/bg.pdf.pageWidth,bg.h/bg.pdf.pageHeight),w=bg.pdf.pageWidth*fit,h=bg.pdf.pageHeight*fit;page.drawImage(image,{x:bg.x+(bg.w-w)/2,y:box.height-bg.y-(bg.h-h)/2-h,width:w,height:h,opacity:bg.opacity});backgroundFallbacks++}else page.drawPage(item.form,backgroundPlacement(bg,bg.pdf,item.crop,item.rotation,box.height))}else{const image=await imageFor(bg.src);const fit=Math.min(bg.w/image.width,bg.h/image.height),w=image.width*fit,h=image.height*fit;page.drawImage(image,{x:bg.x+(bg.w-w)/2,y:box.height-bg.y-(bg.h-h)/2-h,width:w,height:h,opacity:bg.opacity})}}
   for(let j=0;j<prepared[i].elements.length;j++){
    const e=prepared[i].elements[j],original=sc.elements[j],parts=mode==='editable'&&original&&!e.rotation?annotationParts(original,e):[];
    if(!parts.length){await drawElement(page,e,box);if(mode==='editable')flattenedObjects++;continue}
@@ -67,6 +72,6 @@ export async function composeVectorPDF(project,prepared,{fontBytes,paperMM,onPro
    if(rotation)page.pushOperators(popGraphicsState());
  }
  for(const job of annotationJobs){const result=preserveAnnotations(job,targets);preservedAnnotations+=result.count;omittedLinks+=result.omittedLinks}
- return {replacements,bytes:await doc.save({useObjectStreams:false}),rasterized,flattenedForms,backgroundFallbacks,preservedAnnotations,omittedLinks,editableAnnotations,flattenedObjects};
+ return {replacements,editedSources,bytes:await doc.save({useObjectStreams:false}),rasterized,flattenedForms,backgroundFallbacks,preservedAnnotations,omittedLinks,editableAnnotations,flattenedObjects};
 }
 async function embedImage(doc,src){if(/^data:image\/jpe?g;/i.test(src))return doc.embedJpg(src);return doc.embedPng(src)}
