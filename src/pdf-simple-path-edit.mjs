@@ -1,19 +1,20 @@
 // Experimental conservative, page-local content-stream rewrite.
 // Every unsupported construct fails closed; trial UI uses a separate copy.
 import {PDFDocument,PDFName,PDFArray,PDFRawStream,PDFDict,PDFNumber,PDFBool,StandardFonts,StandardFontEmbedder} from 'pdf-lib';
+import {resolveSubsetText} from './pdf-subset-text.mjs';
 const name=PDFName.of,MAX_SOURCE=50*1024*1024,MAX_STREAM=4*1024*1024,MAX_TOKENS=100000,MAX_COORD=1e6;
 const fail=reason=>{throw Error('PDF直接編集対象外: '+reason)};
 const numeric=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 const usable=n=>Number.isFinite(n)&&Math.abs(n)<=MAX_COORD;
 const same=(a,b)=>a[0]===b[0]&&a[1]===b[1];
 const digest=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
-async function decode(stream){
+async function decodeBytes(stream,allowedKeys=['Length','Filter']){
  if(!(stream instanceof PDFRawStream))fail('コンテンツストリームの形式');
  const keys=stream.dict.keys().map(k=>k.decodeText());
- if(keys.some(k=>!['Length','Filter'].includes(k)))fail('追加のストリーム属性');
+ if(keys.some(k=>!allowedKeys.includes(k)))fail('追加のストリーム属性');
  const input=stream.getContents();if(input.length>MAX_STREAM)fail('圧縮ストリーム容量');
  const filter=stream.dict.get(name('Filter'));
- if(!filter)return new TextDecoder('utf-8',{ignoreBOM:true}).decode(input);
+ if(!filter)return input;
  if(filter!==name('FlateDecode'))fail('未対応の圧縮形式');
  const reader=new Blob([input]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
  const chunks=[];let size=0;
@@ -22,13 +23,13 @@ async function decode(stream){
    size+=value.length;if(size>MAX_STREAM)fail('展開ストリーム容量');chunks.push(value);
   }
  }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
- return new TextDecoder('utf-8',{ignoreBOM:true}).decode(await new Blob(chunks).arrayBuffer());
+ return new Uint8Array(await new Blob(chunks).arrayBuffer());
 }
 const resourceName=/^\/[A-Za-z0-9_.-]+$/;
 const asciiText=/^[\x20-\x7e]{1,500}$(?![\s\S])/;
 const hexToken=/^<(?:[0-9a-fA-F]{2}){1,500}>$/;
 const standardFonts=new Set(Object.values(StandardFonts).filter(f=>!['Symbol','ZapfDingbats'].includes(f)));
-function parse(content,resolveImage,resolveFont){
+async function parse(content,resolveImage,resolveFont){
  // Deliberately reject comments, non-ASCII, inline images, literal strings, arbitrary names,
  // arrays other than the exact empty dash array, and ambiguous token boundaries.
  if(!/^[\x09\x0a\x0c\x0d\x20-\x7e]*$/.test(content))fail('非対応の文字');
@@ -63,7 +64,7 @@ function parse(content,resolveImage,resolveFont){
      kind='rectangle';box=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];
     }else fail('単純線・矩形以外');
     box=box.map((n,j)=>j%2?n*sy+ty:n*sx+tx);if(!box.every(usable)||image&&(box[2]<=box[0]||box[3]<=box[1]))fail('座標範囲');
-    result.push({id:'path-'+result.length,kind,paint,bounds:box,start,end:token.index+1,...(text?{text:text.value,textStart:text.start,textEnd:text.end}:{})});
+    result.push({id:'path-'+result.length,kind,paint,bounds:box,start,end:token.index+1,...(text?{text:text.value,textStart:text.start,textEnd:text.end,fontKey:text.fontKey,textMode:text.mode,availableCharacters:text.availableCharacters}:{})});
     break;
    }
    if(paint)fail('描画後に追加命令');
@@ -90,18 +91,13 @@ function parse(content,resolveImage,resolveFont){
     const numbers=n=>{const a=Array.from({length:n},()=>take()[0]);if(!numberArgs(a,n))fail('テキスト数値');return point(a)};
     const rgb=numbers(3);if(rgb.some(n=>n<0||n>1))fail('テキスト色');expect('rg');
     const key=take()[0];if(!resourceName.test(key))fail('フォント参照');
-    const font=resolveFont(key.slice(1)),[size]=numbers(1);if(size<=0||size>1000)fail('フォントサイズ');expect('Tf');
+    const font=await resolveFont(key.slice(1)),[size]=numbers(1);if(size<=0||size>1000)fail('フォントサイズ');expect('Tf');
     numbers(1);expect('TL');
     const [a,b,c,d,x,y]=numbers(6);if(a!==1||b||c||d!==1)fail('文字の回転・変形');expect('Tm');
-    const str=take(),hex=str[0];if(!hexToken.test(hex))fail('文字コード');
-    const value=hex.slice(1,-1).match(/../g).map(h=>String.fromCharCode(parseInt(h,16))).join('');
-    if(!asciiText.test(value)||!value.trim())fail('ASCII印字文字のみ');
+    const str=take(),hex=str[0],value=font.decode(hex);
     expect('Tj');expect('T*');expect('ET');
-    // Tj has no kerning array: sum individual advance widths. The selection
-    // boundary is a font-metrics approximation, not a glyph outline.
-    const width=Array.from(value,c=>font.widthOfTextAtSize(c,size)).reduce((a,b)=>a+b,0);
-    const ascent=font.heightOfFontAtSize(size,{descender:false}),height=font.heightOfFontAtSize(size);
-    text={value,start:str.index,end:str.index+hex.length,bounds:[x,y+ascent-height,x+width,y+ascent]};paint='text';
+    const {width,ascent,descent}=font.metrics(value,size);
+    text={value,start:str.index,end:str.index+hex.length,bounds:[x,y+descent,x+width,y+ascent],fontKey:key.slice(1),mode:font.mode,availableCharacters:font.availableCharacters};paint='text';
    }else if(op==='Do'&&!started&&args.length===1&&resourceName.test(args[0])){
     resolveImage(args[0].slice(1));image=true;paint='image';
    }else if(op==='m'&&!rect&&!closed&&numberArgs(args,2)){
@@ -134,12 +130,20 @@ function imageResolver(page){
  };
 }
 function fontResolver(page){
- return key=>{
+ const cache=new Map();
+ return async key=>{
   const fonts=page.node.Resources()?.lookupMaybe(name('Font'),PDFDict),font=fonts?.lookup(name(key));
-  if(!(font instanceof PDFDict)||font.lookup(name('Type'))!==name('Font')||font.lookup(name('Subtype'))!==name('Type1')||font.lookup(name('Encoding'))!==name('WinAnsiEncoding'))fail('標準欧文フォント以外');
+  if(!(font instanceof PDFDict)||font.lookup(name('Type'))!==name('Font'))fail('フォント参照');
+  if(cache.has(font))return cache.get(font);
+  if(font.lookup(name('Subtype'))===name('Type0')){const model=await resolveSubsetText(font,decodeBytes);cache.set(font,model);return model}
+  if(font.lookup(name('Subtype'))!==name('Type1')||font.lookup(name('Encoding'))!==name('WinAnsiEncoding'))fail('標準欧文フォント以外');
   if(font.keys().some(k=>!['Type','Subtype','BaseFont','Encoding'].includes(k.decodeText())))fail('カスタムフォント属性');
   const base=font.lookup(name('BaseFont'));if(!(base instanceof PDFName)||!standardFonts.has(base.decodeText()))fail('標準欧文フォント以外');
-  return StandardFontEmbedder.for(base.decodeText());
+  const standard=StandardFontEmbedder.for(base.decodeText()),model={mode:'ascii',
+   encode(value){if(typeof value!=='string'||!asciiText.test(value)||!value.trim())fail('文字変更はASCII印字文字1〜500文字のみ');return '<'+Array.from(value,c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('').toUpperCase()+'>'},
+   decode(hex){if(!hexToken.test(hex))fail('文字コード');const value=hex.slice(1,-1).match(/../g).map(h=>String.fromCharCode(parseInt(h,16))).join('');if(!asciiText.test(value)||!value.trim())fail('ASCII印字文字のみ');return value},
+   metrics(value,size){const width=Array.from(value,c=>standard.widthOfTextAtSize(c,size)).reduce((a,b)=>a+b,0),ascent=standard.heightOfFontAtSize(size,{descender:false}),height=standard.heightOfFontAtSize(size);return {width,ascent,descent:ascent-height}}
+  };cache.set(font,model);return model;
  };
 }
 async function open(bytes,pageNumber){
@@ -153,10 +157,10 @@ async function open(bytes,pageNumber){
  let stream=page.node.Contents();
  if(stream instanceof PDFArray){if(stream.size()!==1)fail('複数コンテンツストリーム');stream=stream.lookup(0)}
  if(!stream)fail('空ページ');
- const content=await decode(stream),resolveImage=imageResolver(page),resolveFont=fontResolver(page),paths=parse(content,resolveImage,resolveFont);
+ const content=new TextDecoder('utf-8',{ignoreBOM:true}).decode(await decodeBytes(stream)),resolveImage=imageResolver(page),resolveFont=fontResolver(page),paths=await parse(content,resolveImage,resolveFont);
  return {sourceHash,doc,page,content,paths,resolveImage,resolveFont};
 }
-const publicPaths=paths=>paths.map(({start,end,textStart,textEnd,...candidate})=>candidate);
+const publicPaths=paths=>paths.map(({start,end,textStart,textEnd,fontKey,...candidate})=>candidate);
 export async function inspectSimplePaths(bytes,pageNumber){
  const {sourceHash,paths}=await open(bytes,pageNumber);
  return {sourceHash,pageNumber,paths:publicPaths(paths)};
@@ -176,14 +180,14 @@ export async function editSimplePath(bytes,{pageNumber,sourceHash,id,action,dx=0
   replacement='q\n1 0 0 1 '+x+' '+y+' cm\n'+state.content.slice(target.start+1,target.end);
  }
  if(action==='replaceText'){
-  if(target.kind!=='text'||typeof text!=='string'||!asciiText.test(text)||!text.trim())fail('文字変更はASCII印字文字1〜500文字のみ');
-  const hex='<'+Array.from(text,c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('').toUpperCase()+'>';
+  if(target.kind!=='text')fail('文字変更はASCIIまたは対応CID文字のみ');
+  const hex=(await state.resolveFont(target.fontKey)).encode(text);
   replacement=state.content.slice(target.start,target.textStart)+hex+state.content.slice(target.textEnd,target.end);
  }
  const edited=state.content.slice(0,target.start)+replacement+state.content.slice(target.end);
  // Revalidate the complete result, and replace only this page's reference.
  // Do not rewrite a stream in place: it may be referenced by another page.
- parse(edited,state.resolveImage,state.resolveFont);
+ await parse(edited,state.resolveImage,state.resolveFont);
  const stream=state.doc.context.flateStream(new TextEncoder().encode(edited));
  state.page.node.set(name('Contents'),state.doc.context.register(stream));
  return state.doc.save({updateFieldAppearances:false});
