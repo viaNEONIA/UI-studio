@@ -115,3 +115,23 @@ test('trial Japanese subset text reuses existing glyphs, rejects missing charact
  expect((await inspectSimplePaths(output,1)).paths.map(p=>p.text)).toEqual(['変更 φ 確認','変更']);
  await page.locator('#basePDFReset').click();await expect(page.locator('#basePDFStatus')).toContainText('原本',{timeout:60000});await closeTrial(page);expect(await saveNote(page)).toEqual(before);
 });
+
+test('trial undo redo restores exact downloaded bytes, returns to original and clears branched redo',async({page})=>{
+ const bytes=await sample();await page.goto('/');await expandEditorPanels(page);await importPDF(page,bytes);const before=await saveNote(page);
+ await openTrial(page);await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 0 / 0');
+ for(const id of ['basePDFUndo','basePDFRedo'])await expect(page.locator('#'+id)).toBeDisabled();
+ async function output(){const pending=page.waitForEvent('download');await page.locator('#basePDFDownload').click();return readFile(await(await pending).path())}
+ await page.locator('#basePDFPath').selectOption('path-1');await page.locator('#basePDFMoveX').fill('20');await page.locator('#basePDFMove').click();
+ await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 1 / 1',{timeout:60000});const moved=await output();
+ await page.locator('#basePDFPath').selectOption('path-0');await page.locator('#basePDFDelete').click();
+ await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 2 / 2',{timeout:60000});const deleted=await output();
+ await page.locator('#basePDFUndo').click();await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 1 / 2',{timeout:60000});expect(await output()).toEqual(moved);
+ await page.locator('#basePDFRedo').click();await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 2 / 2',{timeout:60000});expect(await output()).toEqual(deleted);
+ await page.locator('#basePDFUndo').click();await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 1 / 2',{timeout:60000});
+ await page.locator('#basePDFUndo').click();await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 0 / 2',{timeout:60000});
+ await expect(page.locator('#basePDFDownload')).toBeDisabled();await expect(page.locator('#basePDFRedo')).toBeEnabled();
+ await page.locator('#basePDFPath').selectOption('path-0');await page.locator('#basePDFDelete').click();
+ await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 1 / 1',{timeout:60000});await expect(page.locator('#basePDFRedo')).toBeDisabled();
+ await page.locator('#basePDFReset').click();await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 0 / 0',{timeout:60000});
+ await closeTrial(page);expect(await saveNote(page)).toEqual(before);
+});
