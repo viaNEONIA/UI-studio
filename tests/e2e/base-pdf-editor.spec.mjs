@@ -5,7 +5,7 @@ import {gunzipSync} from 'node:zlib';
 import {alignedFontkit} from '../../src/pdf-fontkit.mjs';
 import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
-import {clickToolbar,expandEditorPanels,selectToolbar} from './editor-panels.mjs';
+import {clickToolbar,expandEditorPanels,selectToolbar,settingsControl} from './editor-panels.mjs';
 import {getDocument} from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {inspectSimplePaths} from '../../src/pdf-simple-path-edit.mjs';
 async function sample(unsupported=false){
@@ -194,4 +194,26 @@ test('explicit PDF export includes saved trial edits and preserves original expo
  const downloads=[];page.on('download',d=>downloads.push(d));
  await clickToolbar(page.locator('#exportPdf'));await expect(page.locator('#meetingStatus')).toContainText('再現結果が一致しません');expect(downloads).toHaveLength(0);
  expect(await saveNote(page)).toEqual(bad);
+});
+
+test('canvas switch displays verified saved edits, isolates other pages and leaves note data unchanged',async({page})=>{
+ test.setTimeout(120000);
+ const bytes=await sample();await page.goto('/');await expandEditorPanels(page);await importPDF(page,bytes);const original=await saveNote(page);
+ await openTrial(page);await page.locator('#basePDFPath').selectOption('path-1');await page.locator('#basePDFDelete').click();
+ await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 1 / 1');await page.locator('#basePDFSaveHistory').click();await expect(page.locator('#basePDFStatus')).toContainText('編集履歴をノートに保存しました');await closeTrial(page);
+ const saved=await saveNote(page),bg=page.locator('#device img.document-background');
+ await settingsControl(page,'#showEditedPDF').check();
+ await expect(bg).toHaveAttribute('data-edited-preview','ready',{timeout:60000});
+ expect(await bg.getAttribute('src')).not.toBe(original.screens[0].background.src);
+ expect(await bg.evaluate(async n=>{const c=document.createElement('canvas');c.width=n.naturalWidth;c.height=n.naturalHeight;const ctx=c.getContext('2d');ctx.drawImage(n,0,0);const d=ctx.getImageData(0,0,c.width,c.height).data;let red=0;for(let i=0;i<d.length;i+=4)if(d[i]>200&&d[i+1]<70&&d[i+2]<70)red++;return red})).toBe(0);
+ await expect(page.locator('#exportPng')).toBeDisabled();await expect(page.locator('#exportHtml')).toBeDisabled();await expect(page.locator('#captureStamp')).toBeDisabled();
+ await page.locator('#nextPage').click();await expect(bg).toHaveAttribute('data-edited-preview','ready',{timeout:60000});
+ expect(await bg.evaluate(n=>n.naturalWidth)).toBeGreaterThan(0);
+ await page.locator('#previousPage').click();await expect(bg).toHaveAttribute('data-edited-preview','ready',{timeout:60000});
+ await settingsControl(page,'#showEditedPDF').uncheck();await expect(bg).toHaveAttribute('src',original.screens[0].background.src);
+ await expect(page.locator('#exportPng')).toBeEnabled();expect(await saveNote(page)).toEqual(saved);
+ const bad=structuredClone(saved),id=Object.keys(bad.pdfSources)[0];bad.pdfEditHistories[id].entries[0].resultHash='0'.repeat(64);
+ await page.locator('#file').setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(bad))});await expect(page.locator('#file')).toHaveValue('');
+ await settingsControl(page,'#showEditedPDF').check();await expect(bg).toHaveAttribute('data-edited-preview','error',{timeout:60000});await expect(bg).toHaveCSS('visibility','hidden');
+ await settingsControl(page,'#showEditedPDF').uncheck();await expect(bg).toHaveAttribute('src',original.screens[0].background.src);expect(await saveNote(page)).toEqual(bad);
 });

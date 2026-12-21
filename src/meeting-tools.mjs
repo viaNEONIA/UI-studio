@@ -5,8 +5,9 @@ import * as shapeGestures from './shape-gestures.mjs';
 import JSZip from 'jszip';
 import {pageBox} from './page-geometry.mjs';
 import {planPDFPreview,containsPDFRegion,PDFPreviewCache} from './pdf-preview-cache.mjs';
-import {readPDF,renderPDFRegion,releasePDF,planPDFRegion} from './pdf-background.mjs';
-import {validatePDFEditHistories} from './pdf-source-edit-journal.mjs';
+import {readPDF,renderPDFRegion,releasePDF,planPDFRegion,renderSourceEditPreview} from './pdf-background.mjs';
+import {createEditedPreviewCache} from './pdf-edited-preview.mjs';
+import {validatePDFEditHistories,replaySavedPDFSource} from './pdf-source-edit-journal.mjs';
 import {openBasePDFEditor} from './pdf-source-editor-ui.mjs';
 import {assertPDFImportBudget} from './pdf-import-limits.mjs';
 import html2canvas from 'html2canvas';
@@ -21,4 +22,10 @@ async function raster(node,width,height,options={}){
  const canvas=await html2canvas(node,{scale:options.scale??Math.min(2,3200/Math.max(width,height)),width,height,backgroundColor:options.transparent?null:'#ffffff',logging:false,allowTaint:false});return canvas.toDataURL('image/png');
 }
 function paperSize(w,h){const preset={'794,1123':[210,297],'1123,794':[297,210],'1123,1587':[297,420],'1587,1123':[420,297],'1587,2245':[420,594],'2245,1587':[594,420],'2245,3179':[594,841],'3179,2245':[841,594]};return preset[w+','+h]||[w*25.4/96,h*25.4/96]}
-window.MeetingTools={openBasePDFEditor,validatePDFEditHistories,validateHTMLProject,pruneHTMLSources,captureBounds,captureStamp,replacementReport,ensurePDFTypography,shapeGestures,pageBox,async packageBackup(data,settings,editorHTML){const zip=new JSZip();zip.file('note.json',data);if(settings)zip.file('property-settings.json',settings);if(editorHTML)zip.file('meeting-note.html',editorHTML);zip.file('README.txt','note.json は新規作成／既存ノートを開くから読み込めます。meeting-note.html がある場合はそれを開いて編集できます。ZIPもそのまま読み込みできます。\n');return zip.generateAsync({type:'blob',compression:'DEFLATE'})},async unpackBackup(file){if(file.size>170*1024*1024)throw Error('ZIPは170MB以内で読み込んでください');const zip=await JSZip.loadAsync(await file.arrayBuffer()),entry=zip.file('note.json'),settings=zip.file('property-settings.json');if(settings?._data.uncompressedSize>1024*1024)throw Error('プロパティ設定が大きすぎます');if(!entry||entry._data.uncompressedSize>170*1024*1024)throw Error('バックアップのnote.jsonがないか大きすぎます');return {note:await entry.async('string'),settings:settings?await settings.async('string'):null}},planPDFPreview,containsPDFRegion,PDFPreviewCache,renderPDFRegion,releasePDF,planPDFRegion,readPDF,assertPDFImportBudget,raster,exportVectorPDF,paperSize};
+function createEditedBackgroundPreview(){return createEditedPreviewCache(async({source,saved,pageNumber,isCurrent})=>{
+ const bytes=await replaySavedPDFSource(source,saved);if(!isCurrent())return null;
+ const canvas=document.createElement('canvas');
+ try{await renderSourceEditPreview(bytes,pageNumber,canvas);return isCurrent()?canvas.toDataURL('image/png'):null}
+ finally{canvas.width=canvas.height=0}
+})}
+window.MeetingTools={createEditedBackgroundPreview,openBasePDFEditor,validatePDFEditHistories,validateHTMLProject,pruneHTMLSources,captureBounds,captureStamp,replacementReport,ensurePDFTypography,shapeGestures,pageBox,async packageBackup(data,settings,editorHTML){const zip=new JSZip();zip.file('note.json',data);if(settings)zip.file('property-settings.json',settings);if(editorHTML)zip.file('meeting-note.html',editorHTML);zip.file('README.txt','note.json は新規作成／既存ノートを開くから読み込めます。meeting-note.html がある場合はそれを開いて編集できます。ZIPもそのまま読み込みできます。\n');return zip.generateAsync({type:'blob',compression:'DEFLATE'})},async unpackBackup(file){if(file.size>170*1024*1024)throw Error('ZIPは170MB以内で読み込んでください');const zip=await JSZip.loadAsync(await file.arrayBuffer()),entry=zip.file('note.json'),settings=zip.file('property-settings.json');if(settings?._data.uncompressedSize>1024*1024)throw Error('プロパティ設定が大きすぎます');if(!entry||entry._data.uncompressedSize>170*1024*1024)throw Error('バックアップのnote.jsonがないか大きすぎます');return {note:await entry.async('string'),settings:settings?await settings.async('string'):null}},planPDFPreview,containsPDFRegion,PDFPreviewCache,renderPDFRegion,releasePDF,planPDFRegion,readPDF,assertPDFImportBudget,raster,exportVectorPDF,paperSize};
