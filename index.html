@@ -248,68 +248,74 @@ function fitBackground(b){const img=new Image();img.onload=()=>{snapshot();const
 let pdfPreviewTimer=null,pdfPreviewController=null,pdfPreviewPending=null,pdfPreviewCache=null,pdfRuntimeActive=false,pdfPreviewGeneration=0;
 function prunePDFSources(p){if(!p.pdfSources)return;const used=new Set(p.screens.map(sc=>sc.background?.pdf?.sourceId).filter(Boolean));for(const id of Object.keys(p.pdfSources))if(!used.has(id))delete p.pdfSources[id];if(!Object.keys(p.pdfSources).length)delete p.pdfSources;if(p.pdfEditHistories){p.pdfEditHistories=Object.fromEntries(Object.entries(p.pdfEditHistories).filter(([id])=>used.has(id)));if(!Object.keys(p.pdfEditHistories).length)delete p.pdfEditHistories}}
 function cancelPDFPreview(){clearTimeout(pdfPreviewTimer);pdfPreviewController?.abort();pdfPreviewController=null;pdfPreviewPending=null;pdfPreviewGeneration++}
-function pdfPreviewContext(b){return {key:JSON.stringify([b.pdf.sourceId,b.pdf.pageNumber,b.pdf.pageWidth,b.pdf.pageHeight,b.x,b.y,b.w,b.h]),source:project.pdfSources?.[b.pdf.sourceId],sourceId:b.pdf.sourceId}}
+function pdfPreviewContext(b,img){
+ const edited=editedPreviewEnabled()&&img?.dataset.editedPreview==='ready'&&!!img.editedPDFSource;
+ return {key:JSON.stringify([edited?'edited':'original',b.pdf.sourceId,b.pdf.pageNumber,b.pdf.pageWidth,b.pdf.pageHeight,b.x,b.y,b.w,b.h]),source:edited?img.editedPDFSource:project.pdfSources?.[b.pdf.sourceId],sourceId:b.pdf.sourceId,edited};
+}
 function showPDFPreview(entry,b,img){
  const plan=entry.plan,canvas=entry.canvas;if(canvas.previousElementSibling===img&&canvas.style.opacity===String(b.opacity)&&img.style.maskImage)return;for(const old of $('device').querySelectorAll('.pdf-background-render'))if(old!==canvas)old.remove();
  canvas.style.cssText=`position:absolute;left:${plan.left}px;top:${plan.top}px;width:${plan.width}px;height:${plan.height}px;opacity:${b.opacity};pointer-events:none;z-index:0`;img.after(canvas);
- canvas.dataset.pixelRatio=String(plan.pixelRatio);canvas.dataset.pageNumber=String(b.pdf.pageNumber);
+ canvas.dataset.pixelRatio=String(plan.pixelRatio);canvas.dataset.pageNumber=String(b.pdf.pageNumber);canvas.dataset.sourceMode=entry.edited?'edited':'original';
  // Punch out only the sharp tile: retain the preview outside it while panning.
  img.style.maskImage='linear-gradient(#000,#000),linear-gradient(#000,#000)';img.style.maskSize=`100% 100%, ${plan.width}px ${plan.height}px`;img.style.maskPosition=`0 0, ${plan.left-b.x}px ${plan.top-b.y}px`;img.style.maskRepeat='no-repeat';img.style.maskComposite='exclude';
  const whole=window.MeetingTools.planPDFRegion(b.pdf,b,{x:b.x,y:b.y,width:b.w,height:b.h},plan.pixelRatio);
  if(window.MeetingTools.containsPDFRegion(plan,whole,0))img.style.maskImage='linear-gradient(transparent,transparent)';
 }
-let editedPreviewOwner=null,editedBackgroundPreview=null;
+let editedPreviewOwner=null,editedBackgroundPreview=null,editedTileEntry=null;
 function editedPreviewEnabled(){return editedPreviewOwner===project&&$('showEditedPDF').checked}
 function clearEditedBackground(img,b){
  editedBackgroundPreview?.clear();
- if(img?.editedPreviewEntry){img.editedPreviewEntry=null;delete img.dataset.editedPreview;img.src=b.src;img.style.visibility=''}
+ if(editedTileEntry){editedTileEntry=null;cancelPDFPreview();pdfPreviewCache?.clear();if(pdfRuntimeActive){window.MeetingTools?.releasePDF?.();pdfRuntimeActive=false}}
+ if(img?.editedPreviewEntry){img.editedPreviewEntry=null;img.editedPDFSource=null;delete img.dataset.editedPreview;img.src=b.src;img.style.visibility=''}
 }
 function scheduleEditedBackground(b,img,status,tools){
  const id=b?.pdf?.sourceId,saved=id&&Object.hasOwn(project.pdfEditHistories||{},id)?project.pdfEditHistories[id]:null;
  if(!editedPreviewEnabled()||!b?.visible||!img||!saved?.cursor||!tools?.createEditedBackgroundPreview){clearEditedBackground(img,b);if(editedPreviewEnabled())$('editedPreviewNotice').textContent='背景編集確認：このページは原本';return false}
  // Never mix tiles from the original with an edited page. Keep the original
  // image hidden until the verified replacement is decoded; failure stays blank.
- cancelPDFPreview();pdfPreviewCache?.clear();for(const old of $('device').querySelectorAll('.pdf-background-render'))old.remove();
- if(pdfRuntimeActive){tools.releasePDF();pdfRuntimeActive=false}
  editedBackgroundPreview??=tools.createEditedBackgroundPreview();
  const entry=editedBackgroundPreview.request({source:project.pdfSources[id],saved,pageNumber:b.pdf.pageNumber});
- if(img.editedPreviewEntry===entry)return true;
- img.editedPreviewEntry=entry;img.dataset.editedPreview='loading';img.style.visibility='hidden';
+ if(img.editedPreviewEntry===entry)return img.dataset.editedPreview!=='ready';
+ cancelPDFPreview();
+ if(editedTileEntry!==entry){editedTileEntry=entry;pdfPreviewCache?.clear();if(pdfRuntimeActive){tools.releasePDF();pdfRuntimeActive=false}}
+ for(const old of $('device').querySelectorAll('.pdf-background-render'))old.remove();
+ img.editedPreviewEntry=entry;img.editedPDFSource=null;img.dataset.editedPreview='loading';img.style.visibility='hidden';
  for(const prop of ['mask-image','mask-size','mask-position','mask-repeat','mask-composite'])img.style.removeProperty(prop);
  status.textContent='編集済み背景を検証・描画中…';$('editedPreviewNotice').textContent='背景編集確認：検証中…';
  const valid=()=>editedPreviewEnabled()&&editedBackgroundPreview.isCurrent(entry)&&img.isConnected&&img.editedPreviewEntry===entry;
- entry.promise.then(async src=>{
-  if(!src||!valid())return;
-  img.src=src;await img.decode();if(!valid())return;
-  img.style.visibility='';img.dataset.editedPreview='ready';status.textContent='編集済み背景（試験表示・縮小プレビュー）';$('editedPreviewNotice').textContent='編集済み背景・試験表示';
+ entry.promise.then(async result=>{
+  if(!result||!valid())return;
+  img.src=result.preview;await img.decode();if(!valid())return;
+  img.editedPDFSource=result.source;img.style.visibility='';img.dataset.editedPreview='ready';status.textContent='編集済み背景（試験表示）';$('editedPreviewNotice').textContent='編集済み背景・試験表示';schedulePDFBackground();
  }).catch(error=>{if(valid()){img.dataset.editedPreview='error';$('editedPreviewNotice').textContent='背景編集確認：描画失敗';status.textContent='編集済み背景を表示できません。原本表示に戻すか履歴を確認してください: '+error.message}});
  return true;
 }
 function schedulePDFBackground(){
  const b=screen().background,img=$('device').querySelector('img.document-background'),status=$('pdfQualityStatus'),tools=window.MeetingTools;
  if(scheduleEditedBackground(b,img,status,tools))return;
- if(tools?.PDFPreviewCache){pdfPreviewCache??=new tools.PDFPreviewCache();pdfPreviewCache.retain(e=>project.pdfSources?.[e.sourceId]===e.source)}
+ if(tools?.PDFPreviewCache){pdfPreviewCache??=new tools.PDFPreviewCache();const source=img?.dataset.editedPreview==='ready'?img.editedPDFSource:null;pdfPreviewCache.retain(e=>source?e.edited&&e.source===source:!e.edited&&project.pdfSources?.[e.sourceId]===e.source)}
  if(!b?.visible||!b.pdf||!img){cancelPDFPreview();status.textContent=b?(b.pdf?'PDF：背景を非表示':'画像背景'):'';if(pdfRuntimeActive){tools?.releasePDF?.();pdfRuntimeActive=false}return}
  if(!tools?.renderPDFRegion){status.textContent='PDF再描画にはビルド済みの配布版を使用してください。現在はプレビューを表示しています';return}
- const context=pdfPreviewContext(b),d=$('device').getBoundingClientRect(),w=$('workspace').getBoundingClientRect(),z=Number($('zoom').value),workspace=$('workspace');
+ const context=pdfPreviewContext(b,img),d=$('device').getBoundingClientRect(),w=$('workspace').getBoundingClientRect(),z=Number($('zoom').value),workspace=$('workspace');
  const bounds={x:(w.left+workspace.clientLeft-d.left)/z-2,y:(w.top+workspace.clientTop-d.top)/z-2,width:workspace.clientWidth/z,height:workspace.clientHeight/z},plans=tools.planPDFPreview(b.pdf,b,bounds,z*(window.devicePixelRatio||1),z);
+ const prefix=context.edited?'編集済みPDF：':'PDF：';
  const compatible=pdfPreviewCache.compatible(context),ready=plans&&compatible.find(e=>tools.containsPDFRegion(e.plan,plans.visible)),fallback=ready||compatible[0];
  for(const old of $('device').querySelectorAll('.pdf-background-render'))if(old!==fallback?.canvas)old.remove();
  if(!fallback)for(const prop of ['mask-image','mask-size','mask-position','mask-repeat','mask-composite'])img.style.removeProperty(prop);
  if(fallback){pdfPreviewCache.touch(fallback);showPDFPreview(fallback,b,img)}
- if(!plans){cancelPDFPreview();status.textContent='PDF：表示範囲外';return}
- if(ready){cancelPDFPreview();status.textContent=ready.plan.limited?'PDF：再描画済み（表示領域の画素数上限に合わせて調整）':'PDF：表示倍率に合わせて再描画済み';return}
+ if(!plans){cancelPDFPreview();status.textContent=prefix+'表示範囲外';return}
+ if(ready){cancelPDFPreview();status.textContent=prefix+(ready.plan.limited?'再描画済み（表示領域の画素数上限に合わせて調整）':'表示倍率に合わせて再描画済み');return}
  if(pdfPreviewPending?.key===context.key&&pdfPreviewPending.source===context.source&&tools.containsPDFRegion(pdfPreviewPending.plan,plans.visible))return;
  cancelPDFPreview();const generation=pdfPreviewGeneration,controller=new AbortController(),plan=plans.render;pdfPreviewController=controller;
- pdfPreviewPending={...context,plan};status.textContent='PDF：表示倍率に合わせて再描画中…';
+ pdfPreviewPending={...context,plan};status.textContent=prefix+'表示倍率に合わせて再描画中…';
  pdfPreviewTimer=setTimeout(async()=>{
   const canvas=document.createElement('canvas');canvas.className='pdf-background-render';canvas.setAttribute('aria-hidden','true');
   try{
    pdfRuntimeActive=true;const painted=await tools.renderPDFRegion(context.source,b.pdf.pageNumber,plan,canvas,controller.signal);
    const current=screen().background,currentImage=$('device').querySelector('img.document-background');
-   if(!painted||generation!==pdfPreviewGeneration||!current?.visible||!current.pdf||!currentImage||pdfPreviewContext(current).key!==context.key||pdfPreviewContext(current).source!==context.source){canvas.width=canvas.height=0;return}
+   if(!painted||generation!==pdfPreviewGeneration||!current?.visible||!current.pdf||!currentImage||pdfPreviewContext(current,currentImage).key!==context.key||pdfPreviewContext(current,currentImage).source!==context.source){canvas.width=canvas.height=0;return}
    pdfPreviewPending=null;pdfPreviewController=null;const entry=pdfPreviewCache.put({...context,plan,canvas});if(!entry){status.textContent='PDF：画素数上限のため既存プレビューを表示しています';return}showPDFPreview(entry,current,currentImage);
-   status.textContent=plan.limited?'PDF：再描画済み（表示領域の画素数上限に合わせて調整）':'PDF：表示倍率に合わせて再描画済み';
+   status.textContent=prefix+(plan.limited?'再描画済み（表示領域の画素数上限に合わせて調整）':'表示倍率に合わせて再描画済み');
   }catch(error){canvas.width=canvas.height=0;if(!controller.signal.aborted&&generation===pdfPreviewGeneration){pdfPreviewPending=null;pdfPreviewController=null;status.textContent='PDFを再描画できませんでした。プレビューを表示しています: '+error.message}}
  },180);
 }
