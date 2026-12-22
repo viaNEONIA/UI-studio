@@ -206,7 +206,7 @@ test('canvas switch displays verified saved edits, isolates other pages and leav
  await expect(bg).toHaveAttribute('data-edited-preview','ready',{timeout:60000});
  expect(await bg.getAttribute('src')).not.toBe(original.screens[0].background.src);
  expect(await bg.evaluate(async n=>{const c=document.createElement('canvas');c.width=n.naturalWidth;c.height=n.naturalHeight;const ctx=c.getContext('2d');ctx.drawImage(n,0,0);const d=ctx.getImageData(0,0,c.width,c.height).data;let red=0;for(let i=0;i<d.length;i+=4)if(d[i]>200&&d[i+1]<70&&d[i+2]<70)red++;return red})).toBe(0);
- await expect(page.locator('#exportPng')).toBeDisabled();await expect(page.locator('#exportHtml')).toBeDisabled();await expect(page.locator('#captureStamp')).toBeDisabled();
+ await expect(page.locator('#exportPng')).toBeEnabled();await expect(page.locator('#exportHtml')).toBeDisabled();await expect(page.locator('#captureStamp')).toBeEnabled();
  const tile=page.locator('.pdf-background-render');
  await expect(tile).toHaveAttribute('data-source-mode','edited',{timeout:60000});
  await page.evaluate(()=>{const z=document.querySelector('#zoom'),o=document.createElement('option');o.value='4';z.append(o);z.value='4';z.dispatchEvent(new Event('change'));const w=document.querySelector('#workspace'),d=document.querySelector('#device').getBoundingClientRect(),r=w.getBoundingClientRect();w.scrollLeft+=d.left+d.width/2-(r.left+w.clientWidth/2);w.scrollTop+=d.top+d.height/2-(r.top+w.clientHeight/2)});
@@ -224,4 +224,26 @@ test('canvas switch displays verified saved edits, isolates other pages and leav
  await page.locator('#file').setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(bad))});await expect(page.locator('#file')).toHaveValue('');
  await settingsControl(page,'#showEditedPDF').check();await expect(bg).toHaveAttribute('data-edited-preview','error',{timeout:60000});await expect(bg).toHaveCSS('visibility','hidden');await expect(tile).toHaveCount(0);
  await settingsControl(page,'#showEditedPDF').uncheck();await expect(bg).toHaveAttribute('src',original.screens[0].background.src);expect(await saveNote(page)).toEqual(bad);
+});
+
+test('PNG and stamp capture use the displayed PDF source and never silently restore deleted elements',async({page})=>{
+ test.setTimeout(120000);
+ const doc=await PDFDocument.create(),p=doc.addPage([300,200]);p.drawRectangle({x:0,y:0,width:150,height:200,color:rgb(1,0,0)});p.drawRectangle({x:150,y:0,width:150,height:200,color:rgb(0,0,1)});
+ await page.goto('/');await expandEditorPanels(page);await importPDF(page,Buffer.from(await doc.save()));
+ await openTrial(page);await page.locator('#basePDFPath').selectOption('path-0');await page.locator('#basePDFDelete').click();await expect(page.locator('#basePDFHistoryStatus')).toContainText('履歴 1 / 1');await page.locator('#basePDFSaveHistory').click();await expect(page.locator('#basePDFStatus')).toContainText('編集履歴をノートに保存しました');await closeTrial(page);
+ const note=await saveNote(page);
+ async function colors(src){return page.evaluate(async src=>{const img=new Image();img.src=src;await img.decode();const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const ctx=c.getContext('2d');ctx.drawImage(img,0,0);const a=ctx.getImageData(0,0,c.width,c.height).data;let red=0,blue=0,opaque=0;for(let i=0;i<a.length;i+=4){if(a[i+3]>200){opaque++;if(a[i]>200&&a[i+1]<70&&a[i+2]<70)red++;if(a[i+2]>200&&a[i]<70&&a[i+1]<70)blue++}}return {red,blue,opaque}},src)}
+ async function png(){const pending=page.waitForEvent('download');await clickToolbar(page.locator('#exportPng'));const d=await pending;return {name:d.suggestedFilename(),...await colors('data:image/png;base64,'+(await readFile(await d.path())).toString('base64'))}}
+ async function stamp(){if(!await page.locator('#stampTools').evaluate(n=>n.open))await page.locator('#quickStamp').click();await page.locator('#captureStamp').click();const r=await page.locator('.stamp-region').boundingBox();await page.mouse.move(r.x+r.width*.2,r.y+r.height*.2);await page.mouse.down();await page.mouse.move(r.x+r.width*.8,r.y+r.height*.8,{steps:8});await page.mouse.up();await expect(page.locator('#stampPreviewDialog')).toBeVisible()}
+ const original=await png();expect(original.red).toBeGreaterThan(0);expect(original.blue).toBeGreaterThan(0);
+ await settingsControl(page,'#showEditedPDF').check();await expect(page.locator('#device img.document-background')).toHaveAttribute('data-edited-preview','ready',{timeout:60000});
+ const edited=await png();expect(edited.name).toContain('試験編集反映');expect(edited.red).toBe(0);expect(edited.blue).toBeGreaterThan(0);
+ await stamp();const captured=await colors(await page.locator('#stampPreviewImage').getAttribute('src'));expect(captured.red).toBe(0);expect(captured.blue).toBeGreaterThan(0);
+ await page.locator('#stampTransparent').check();expect((await colors(await page.locator('#stampPreviewImage').getAttribute('src'))).opaque).toBe(0);
+ await page.locator('#cancelCapturedStamp').click();expect(await saveNote(page)).toEqual(note);
+ await settingsControl(page,'#showEditedPDF').uncheck();await stamp();expect((await colors(await page.locator('#stampPreviewImage').getAttribute('src'))).red).toBeGreaterThan(0);await page.locator('#cancelCapturedStamp').click();
+ const bad=structuredClone(note),id=Object.keys(bad.pdfSources)[0];bad.pdfEditHistories[id].entries[0].resultHash='0'.repeat(64);
+ await page.locator('#file').setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(bad))});await expect(page.locator('#file')).toHaveValue('');
+ await settingsControl(page,'#showEditedPDF').check();await expect(page.locator('#device img.document-background')).toHaveAttribute('data-edited-preview','error',{timeout:60000});
+ const downloads=[];page.on('download',d=>downloads.push(d));await clickToolbar(page.locator('#exportPng'));await expect(page.locator('#meetingStatus')).toContainText('再現結果が一致しません');expect(downloads).toHaveLength(0);
 });
