@@ -108,7 +108,7 @@ test('Full HD: save and output menus open exclusively and settings closes the me
  for(const id of ['saveNoteAs','backupZip','saveJson','loadJson'])await expect(save.locator('#'+id)).toBeVisible();
  await output.locator(':scope > summary').click();
  await expect(save).not.toHaveAttribute('open','');
- for(const id of ['exportHtml','exportPptx','exportPng','exportPdf'])await expect(output.locator('#'+id)).toBeVisible();
+ for(const id of ['exportHtml','exportPng','exportPdf'])await expect(output.locator('#'+id)).toBeVisible();
  await page.keyboard.press('Escape');
  await expect(output.locator('#exportPdf')).toBeHidden();
  await expect(output.locator(':scope > summary')).toBeFocused();

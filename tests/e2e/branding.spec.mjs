@@ -2,7 +2,6 @@ import {clickToolbar} from './editor-panels.mjs';
 import {placePendingObject} from './editor-panels.mjs';
 import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
-import JSZip from 'jszip';
 import {enterEditor,expandEditorPanels} from './editor-panels.mjs';
 const legacy={version:1,width:320,height:200,screens:[{id:'old',name:'旧データ',elements:[{id:'old-box',type:'box',name:'確認事項',x:20,y:20,w:120,h:80,text:'引継ぎ確認',bg:'#dbeafe',color:'#172235',font:16,radius:0}]}]};
 async function download(page,id){const wait=page.waitForEvent('download');await clickToolbar(page.locator(id));const d=await wait;return{name:d.suggestedFilename(),bytes:await readFile(await d.path())}}
@@ -17,8 +16,8 @@ test('old property presets and cursor preference remain usable under the new nam
 test('old IndexedDB recovery is offered by the renamed startup and restores without migration loss',async({page})=>{
  await page.goto('/');await expect(page.locator('#startupSetup')).toBeVisible();await page.evaluate(async p=>{const db=await new Promise(resolve=>{const r=indexedDB.open('ui-studio-recovery',1);r.onsuccess=()=>resolve(r.result)});await new Promise((resolve,reject)=>{const tx=db.transaction('projects','readwrite');tx.objectStore('projects').put(JSON.stringify(p),'latest');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});db.close()},legacy);await page.reload();await expect(page.locator('#startupChoices')).toBeVisible();await expect(page.locator('#startupTitle')).toHaveText('会議ノートを開始');await page.locator('#startupRestore').click();expect(JSON.parse((await download(page,'#saveJson')).bytes.toString())).toEqual(legacy);
 });
-test('PNG, PDF and PPTX filenames and presentation author use the new product name',async({page})=>{
- await page.goto('/');await enterEditor(page);await load(page);const png=await download(page,'#exportPng');expect(png.name).toBe('会議ノート-ページ-1.png');expect(png.bytes.subarray(0,8)).toEqual(Buffer.from([137,80,78,71,13,10,26,10]));const pdf=await download(page,'#exportPdf');expect(pdf.name).toBe('会議ノート.pdf');expect(pdf.bytes.subarray(0,4).toString()).toBe('%PDF');const pptx=await download(page,'#exportPptx');expect(pptx.name).toBe('会議ノート.pptx');const zip=await JSZip.loadAsync(pptx.bytes);expect(await zip.file('docProps/core.xml').async('string')).toContain('会議ノート');
+test('PNG and PDF filenames use the new product name',async({page})=>{
+ await page.goto('/');await enterEditor(page);await load(page);const png=await download(page,'#exportPng');expect(png.name).toBe('会議ノート-ページ-1.png');expect(png.bytes.subarray(0,8)).toEqual(Buffer.from([137,80,78,71,13,10,26,10]));const pdf=await download(page,'#exportPdf');expect(pdf.name).toBe('会議ノート.pdf');expect(pdf.bytes.subarray(0,4).toString()).toBe('%PDF');expect(await page.locator('#exportPptx').count()).toBe(0);expect(await page.evaluate(()=>typeof window.MeetingTools.exportPPTX)).toBe('undefined');
 });
 test('local unbuilt HTML also shows the new name and imports legacy JSON',async({page})=>{
  const{pathToFileURL}=await import('node:url');await page.goto(pathToFileURL(process.cwd()+'/index.html').href);await enterEditor(page);await expect(page).toHaveTitle('会議ノート v0.6');await expect(page.locator('.brand')).toContainText('会議ノート');await load(page);expect(JSON.parse((await download(page,'#saveJson')).bytes.toString())).toEqual(legacy);
