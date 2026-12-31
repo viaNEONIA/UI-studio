@@ -207,13 +207,21 @@ test('canvas switch displays verified saved edits, isolates other pages and leav
  expect(await bg.getAttribute('src')).not.toBe(original.screens[0].background.src);
  expect(await bg.evaluate(async n=>{const c=document.createElement('canvas');c.width=n.naturalWidth;c.height=n.naturalHeight;const ctx=c.getContext('2d');ctx.drawImage(n,0,0);const d=ctx.getImageData(0,0,c.width,c.height).data;let red=0;for(let i=0;i<d.length;i+=4)if(d[i]>200&&d[i+1]<70&&d[i+2]<70)red++;return red})).toBe(0);
  await expect(page.locator('#exportPng')).toBeDisabled();await expect(page.locator('#exportHtml')).toBeDisabled();await expect(page.locator('#captureStamp')).toBeDisabled();
+ const tile=page.locator('.pdf-background-render');
+ await expect(tile).toHaveAttribute('data-source-mode','edited',{timeout:60000});
+ await page.evaluate(()=>{const z=document.querySelector('#zoom'),o=document.createElement('option');o.value='4';z.append(o);z.value='4';z.dispatchEvent(new Event('change'));const w=document.querySelector('#workspace'),d=document.querySelector('#device').getBoundingClientRect(),r=w.getBoundingClientRect();w.scrollLeft+=d.left+d.width/2-(r.left+w.clientWidth/2);w.scrollTop+=d.top+d.height/2-(r.top+w.clientHeight/2)});
+ await expect.poll(()=>tile.getAttribute('data-pixel-ratio').catch(()=>null)).toBe(String(4*await page.evaluate(()=>window.devicePixelRatio||1)));
+ await expect(tile).toHaveAttribute('data-source-mode','edited');
+ expect(await tile.evaluate(n=>{const d=n.getContext('2d').getImageData(0,0,n.width,n.height).data;let red=0;for(let i=0;i<d.length;i+=4)if(d[i]>200&&d[i+1]<70&&d[i+2]<70&&d[i+3]>200)red++;return red})).toBe(0);
+
  await page.locator('#nextPage').click();await expect(bg).toHaveAttribute('data-edited-preview','ready',{timeout:60000});
  expect(await bg.evaluate(n=>n.naturalWidth)).toBeGreaterThan(0);
  await page.locator('#previousPage').click();await expect(bg).toHaveAttribute('data-edited-preview','ready',{timeout:60000});
  await settingsControl(page,'#showEditedPDF').uncheck();await expect(bg).toHaveAttribute('src',original.screens[0].background.src);
+ await expect(tile).toHaveAttribute('data-source-mode','original',{timeout:60000});
  await expect(page.locator('#exportPng')).toBeEnabled();expect(await saveNote(page)).toEqual(saved);
  const bad=structuredClone(saved),id=Object.keys(bad.pdfSources)[0];bad.pdfEditHistories[id].entries[0].resultHash='0'.repeat(64);
  await page.locator('#file').setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(bad))});await expect(page.locator('#file')).toHaveValue('');
- await settingsControl(page,'#showEditedPDF').check();await expect(bg).toHaveAttribute('data-edited-preview','error',{timeout:60000});await expect(bg).toHaveCSS('visibility','hidden');
+ await settingsControl(page,'#showEditedPDF').check();await expect(bg).toHaveAttribute('data-edited-preview','error',{timeout:60000});await expect(bg).toHaveCSS('visibility','hidden');await expect(tile).toHaveCount(0);
  await settingsControl(page,'#showEditedPDF').uncheck();await expect(bg).toHaveAttribute('src',original.screens[0].background.src);expect(await saveNote(page)).toEqual(bad);
 });
